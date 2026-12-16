@@ -1,0 +1,6 @@
+{
+  "name": "PulseRoute",
+  "description": "Low-latency gaming route optimizer and real-time telemetry for Indian servers, Jio 4G/5G 464XLAT, and mobile hotspots.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
