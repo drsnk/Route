@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
@@ -380,15 +381,16 @@ private fun SegmentedModeBar(
                 val icon = when (mode) {
                     OptimizationMode.GAMING -> Icons.Rounded.SportsEsports
                     OptimizationMode.STREAMING -> Icons.Rounded.LiveTv
+                    OptimizationMode.DOWNLOADS -> Icons.Rounded.Download
                     OptimizationMode.GENERAL_TURBO -> Icons.Rounded.RocketLaunch
                 }
                 val accent = when {
-                    selected && mode == OptimizationMode.STREAMING -> SignalEmerald
+                    selected && (mode == OptimizationMode.STREAMING || mode == OptimizationMode.DOWNLOADS) -> SignalEmerald
                     selected -> colorScheme.primary
                     else -> colorScheme.onSurfaceVariant
                 }
                 val pillBg = when {
-                    selected && mode == OptimizationMode.STREAMING -> colorScheme.secondaryContainer
+                    selected && (mode == OptimizationMode.STREAMING || mode == OptimizationMode.DOWNLOADS) -> colorScheme.secondaryContainer
                     selected -> colorScheme.primaryContainer
                     else -> Color.Transparent
                 }
@@ -403,20 +405,20 @@ private fun SegmentedModeBar(
                         .testTag("mode_card_${mode.name.lowercase()}"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = mode.title,
                             tint = accent,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = mode.shortTitle,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = if (selected) accent else colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -461,6 +463,7 @@ private fun CleanHeroCard(
     val headlineLabel = when (mode) {
         OptimizationMode.GAMING -> "${activeGame.shortName} · ${activeNode.city}"
         OptimizationMode.STREAMING -> "4K / Live Stream · ${activeNode.city}"
+        OptimizationMode.DOWNLOADS -> "Max Throughput · ${activeNode.city}"
         OptimizationMode.GENERAL_TURBO -> "All Traffic · ${activeNode.city}"
     }
 

@@ -144,6 +144,7 @@ class RoutingEngine {
         val improvementThreshold = when (config.optimizationMode) {
             OptimizationMode.GAMING -> 0.80f
             OptimizationMode.STREAMING -> 0.68f
+            OptimizationMode.DOWNLOADS -> 0.60f
             OptimizationMode.GENERAL_TURBO -> 0.76f
         }
         val significantlyBetterScore = currentTelemetry != null &&
@@ -155,6 +156,7 @@ class RoutingEngine {
                 currentUnreachable -> "Path unreachable · instant failover"
                 jitterSpiked -> "Jitter > ${config.jitterFailoverThresholdMs}ms · stabilized"
                 config.optimizationMode == OptimizationMode.STREAMING -> "Higher stability CDN corridor on ${bestCandidate.first.city}"
+                config.optimizationMode == OptimizationMode.DOWNLOADS -> "Higher throughput CDN corridor on ${bestCandidate.first.city}"
                 else -> "Faster corridor on ${bestCandidate.first.city}"
             }
             bestCandidate.first.id to RouteSwitchEvent(
@@ -202,12 +204,17 @@ class RoutingEngine {
         mode: OptimizationMode = OptimizationMode.GAMING
     ): Float {
         val jioBonus = (100 - node.jioPeeringAffinity) * 0.25f
-        val hopPenalty = node.hopEstimate * 1.1f
+        val hopPenalty = if (mode == OptimizationMode.DOWNLOADS) {
+            node.hopEstimate * 1.8f
+        } else {
+            node.hopEstimate * 1.1f
+        }
         val hotspotBonus = if (isHotspot && node.recommendedForHotspot) -2.5f else 0f
 
         val (rttWeight, jitterWeight, lossWeight) = when (mode) {
             OptimizationMode.GAMING -> Triple(0.58, 1.65, 12.0)
             OptimizationMode.STREAMING -> Triple(0.35, 0.75, 24.0)
+            OptimizationMode.DOWNLOADS -> Triple(0.25, 0.30, 35.0)
             OptimizationMode.GENERAL_TURBO -> Triple(0.55, 0.90, 15.0)
         }
 

@@ -362,6 +362,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             val sessionLabel = when (mode) {
                 OptimizationMode.GAMING -> game.shortName
                 OptimizationMode.STREAMING -> "Streaming 4K"
+                OptimizationMode.DOWNLOADS -> "Downloads"
                 OptimizationMode.GENERAL_TURBO -> "All Traffic"
             }
             val node = nodes.firstOrNull { it.id == selectedNodeId.value } ?: nodes.first()

@@ -153,4 +153,27 @@ class RoutingEngineTest {
         assertEquals(bom1.id, selectedId)
         assertNull(switchEvent)
     }
+
+    @Test
+    fun downloadsMode_penalizesPacketLossStronglyToProtectTcpThroughput() {
+        val node = IndianNodeCatalog.indianNodes.first { it.id == "bom_jio_ix" }
+        val cleanLossScore = engine.computeCompositeScore(
+            rttMs = 36.0,
+            jitterMs = 12.0,
+            packetLossPct = 0f,
+            node = node,
+            isHotspot = false,
+            mode = OptimizationMode.DOWNLOADS
+        )
+        val lossyScore = engine.computeCompositeScore(
+            rttMs = 20.0,
+            jitterMs = 2.0,
+            packetLossPct = 2.0f,
+            node = node,
+            isHotspot = false,
+            mode = OptimizationMode.DOWNLOADS
+        )
+
+        assertTrue(cleanLossScore < lossyScore)
+    }
 }

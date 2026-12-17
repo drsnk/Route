@@ -27,15 +27,23 @@ enum class OptimizationMode(
     ),
     STREAMING(
         title = "Streaming Mode",
-        shortTitle = "Streaming",
+        shortTitle = "Stream",
         tagline = "Zero-buffer 4K & lag-free live streams",
         recommendedMtu = MtuPreset.HOTSPOT_SAFE_1420,
         defaultJitterThresholdMs = 28,
         socketBufferBytes = 64 * 1024
     ),
+    DOWNLOADS(
+        title = "Downloads Mode",
+        shortTitle = "Download",
+        tagline = "Max throughput & zero TCP stalls",
+        recommendedMtu = MtuPreset.STANDARD_1500,
+        defaultJitterThresholdMs = 35,
+        socketBufferBytes = 128 * 1024
+    ),
     GENERAL_TURBO(
         title = "Fastest All Mode",
-        shortTitle = "All Traffic",
+        shortTitle = "All",
         tagline = "Accelerates browsing, calls & all apps",
         recommendedMtu = MtuPreset.HOTSPOT_SAFE_1420,
         defaultJitterThresholdMs = 18,
