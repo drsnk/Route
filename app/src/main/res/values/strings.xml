@@ -1,13 +1,13 @@
 <resources>
     <string name="app_name">PulseRoute</string>
-    <string name="vpn_service_label">PulseRoute Gaming Tunnel</string>
+    <string name="vpn_service_label">PulseRoute Optimizer Tunnel</string>
     <string name="vpn_notification_channel_name">Active Route Optimization</string>
-    <string name="vpn_notification_channel_desc">Displays live ping, active Indian IX node, and Jio MTU optimization status.</string>
-    <string name="nav_dashboard">Pulse</string>
+    <string name="vpn_notification_channel_desc">Displays live ping, optimization mode, active Indian IX node, and Jio MTU status.</string>
+    <string name="nav_dashboard">Boost</string>
     <string name="nav_nodes">Routes</string>
     <string name="nav_hotspot">Hotspot</string>
-    <string name="nav_games">Games</string>
-    <string name="boost_connect">OPTIMIZE ROUTE</string>
-    <string name="boost_disconnect">ACTIVE · TAP TO STOP</string>
-    <string name="boost_connecting">PROBING INDIAN IX…</string>
+    <string name="nav_games">Apps</string>
+    <string name="boost_connect">START BOOST</string>
+    <string name="boost_disconnect">BOOSTING · TAP TO STOP</string>
+    <string name="boost_connecting">CONNECTING…</string>
 </resources>

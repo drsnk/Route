@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,7 +153,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PulseRouteApp(viewModel: PulseViewModel) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val navController = rememberNavController()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setUiForeground(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setUiForeground(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: PulseRoutes.PULSE
 
@@ -362,7 +379,10 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
                                             )
                                     )
                                     Text(
-                                        text = if (networkEnv.isJioDetected) "IN · JIO IX" else "IN · OPT",
+                                        text = buildString {
+                                            append(config.optimizationMode.shortTitle.uppercase())
+                                            if (config.ecoPowerMode) append(" · ECO")
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -455,13 +475,16 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
                             config = config,
                             vpnStatus = vpnStatus,
                             counters = counters,
+                            socks5Stats = socks5Stats,
                             hasNotificationPermission = hasNotificationPermission,
                             hasVpnPermission = hasVpnPermission,
                             onRequestPermissions = requestAllPermissions,
+                            onSelectMode = viewModel::selectOptimizationMode,
                             onSelectGame = viewModel::selectGame,
                             onWindowSelected = viewModel::setGraphWindow,
                             onToggleBoost = handleBoostToggle,
                             onNavigateToRoutes = { navigateTo(PulseRoutes.ROUTES) },
+                            onNavigateToHotspot = { navigateTo(PulseRoutes.HOTSPOT) },
                             onUpdateConfig = viewModel::updateConfig
                         )
                     }

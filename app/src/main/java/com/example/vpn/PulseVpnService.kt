@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.model.LiveTunnelCounters
+import com.example.model.OptimizationMode
 import com.example.model.Socks5BridgeStats
 import com.example.model.VpnTunnelStatus
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,7 @@ class PulseVpnService : VpnService() {
         const val EXTRA_GAME_PACKAGES = "extra_game_packages"
         const val EXTRA_DNS_RACING = "extra_dns_racing"
         const val EXTRA_SOCKS5_BRIDGE = "extra_socks5_bridge"
+        const val EXTRA_OPTIMIZATION_MODE = "extra_optimization_mode"
 
         private const val CHANNEL_ID = "pulseroute_tunnel"
         private const val NOTIFICATION_ID = 4401
@@ -88,10 +90,13 @@ class PulseVpnService : VpnService() {
                 val nodeLabel = intent?.getStringExtra(EXTRA_NODE_LABEL) ?: "Mumbai IX"
                 val gamePackages = intent?.getStringArrayListExtra(EXTRA_GAME_PACKAGES) ?: arrayListOf()
                 dnsRacingEnabled = intent?.getBooleanExtra(EXTRA_DNS_RACING, true) ?: true
-                val socks5BridgeEnabled = intent?.getBooleanExtra(EXTRA_SOCKS5_BRIDGE, true) ?: true
+                val socks5BridgeEnabled = intent?.getBooleanExtra(EXTRA_SOCKS5_BRIDGE, false) ?: false
+                val modeName = intent?.getStringExtra(EXTRA_OPTIMIZATION_MODE)
+                val mode = OptimizationMode.entries.firstOrNull { it.name == modeName }
+                    ?: OptimizationMode.GAMING
 
-                startForegroundWithNotification(nodeLabel, mtu, socks5BridgeEnabled)
-                startTunnel(mtu, nodeLabel, gamePackages, socks5BridgeEnabled)
+                startForegroundWithNotification(nodeLabel, mtu, socks5BridgeEnabled, mode)
+                startTunnel(mtu, nodeLabel, gamePackages, socks5BridgeEnabled, mode)
             }
         }
         return START_STICKY
@@ -100,7 +105,8 @@ class PulseVpnService : VpnService() {
     private fun startForegroundWithNotification(
         nodeLabel: String,
         mtu: Int,
-        socks5BridgeEnabled: Boolean
+        socks5BridgeEnabled: Boolean,
+        mode: OptimizationMode
     ) {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -130,7 +136,7 @@ class PulseVpnService : VpnService() {
 
         val bridgeSuffix = if (socks5BridgeEnabled) " · SOCKS5 :10808" else ""
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("PulseRoute Active · $nodeLabel")
+            .setContentTitle("${mode.title} · $nodeLabel")
             .setContentText("MTU ${mtu}B · DNS Racing$bridgeSuffix")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
@@ -153,7 +159,8 @@ class PulseVpnService : VpnService() {
         mtu: Int,
         nodeLabel: String,
         gamePackages: List<String>,
-        socks5BridgeEnabled: Boolean
+        socks5BridgeEnabled: Boolean,
+        mode: OptimizationMode
     ) {
         packetLoopJob?.cancel()
         stopSocks5Bridge()
@@ -161,11 +168,11 @@ class PulseVpnService : VpnService() {
         tunInterface = null
 
         _status.value = VpnTunnelStatus.PROBING
-        _activeConfigLabel.value = "$nodeLabel · MTU ${mtu}B"
+        _activeConfigLabel.value = "${mode.shortTitle} · $nodeLabel · ${mtu}B"
 
         runCatching {
             val builder = Builder()
-                .setSession("PulseRoute · $nodeLabel")
+                .setSession("PulseRoute ${mode.shortTitle} · $nodeLabel")
                 .setMtu(mtu)
                 .addAddress(TUN_ADDRESS, 32)
                 .addDnsServer(VIRTUAL_DNS_IP)
@@ -176,15 +183,19 @@ class PulseVpnService : VpnService() {
                 builder.setMetered(false)
             }
 
-            // Apply split-tunneling for installed target games when selected; otherwise apply DNS route system-wide
-            val installedApplied = gamePackages.count { pkg ->
-                runCatching {
-                    builder.addAllowedApplication(pkg)
-                    true
-                }.getOrDefault(false)
+            // In Gaming Mode, split-tunnel installed games if present; in Streaming & All-Traffic modes,
+            // optimize DNS routing for every app on the device.
+            val installedApplied = if (mode == OptimizationMode.GAMING) {
+                gamePackages.count { pkg ->
+                    runCatching {
+                        builder.addAllowedApplication(pkg)
+                        true
+                    }.getOrDefault(false)
+                }
+            } else {
+                0
             }
             if (installedApplied == 0) {
-                // Exclude self so DNS forwarder sockets never loop even without allowlist
                 runCatching { builder.addDisallowedApplication(packageName) }
             }
 
@@ -194,7 +205,7 @@ class PulseVpnService : VpnService() {
             _status.value = VpnTunnelStatus.CONNECTED
             startPacketLoop(tunInterface!!)
             if (socks5BridgeEnabled) {
-                startSocks5Bridge()
+                startSocks5Bridge(mode.socketBufferBytes)
             }
         }.onFailure {
             _status.value = VpnTunnelStatus.ERROR
@@ -203,9 +214,10 @@ class PulseVpnService : VpnService() {
         }
     }
 
-    private fun startSocks5Bridge() {
+    private fun startSocks5Bridge(relayBufferBytes: Int) {
         val server = HotspotSocks5Server(
             port = HotspotSocks5Server.DEFAULT_PORT,
+            relayBufferBytes = relayBufferBytes,
             protectSocket = { protect(it) },
             protectDatagram = { protect(it) }
         )

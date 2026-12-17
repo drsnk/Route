@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class HotspotSocks5Server(
     private val port: Int = DEFAULT_PORT,
+    private val relayBufferBytes: Int = 16 * 1024,
     private val protectSocket: (Socket) -> Boolean = { true },
     private val protectDatagram: (DatagramSocket) -> Boolean = { true }
 ) {
@@ -227,6 +228,8 @@ class HotspotSocks5Server(
         protectSocket(remote)
         val connected = runCatching {
             remote.tcpNoDelay = true
+            remote.receiveBufferSize = relayBufferBytes.coerceAtLeast(32 * 1024)
+            remote.sendBufferSize = relayBufferBytes.coerceAtLeast(32 * 1024)
             remote.connect(InetSocketAddress(host, port), 5000)
             true
         }.getOrDefault(false)
@@ -350,7 +353,7 @@ class HotspotSocks5Server(
     }
 
     private fun pipeStream(input: InputStream, output: OutputStream) {
-        val buf = ByteArray(16 * 1024)
+        val buf = ByteArray(relayBufferBytes.coerceIn(4096, 128 * 1024))
         while (true) {
             val read = runCatching { input.read(buf) }.getOrElse { -1 }
             if (read <= 0) break

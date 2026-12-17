@@ -3,6 +3,7 @@ package com.example.network
 import com.example.model.IndianServerNode
 import com.example.model.LatencyPoint
 import com.example.model.NodeTelemetry
+import com.example.model.OptimizationMode
 import com.example.model.RouteSwitchEvent
 import com.example.model.RoutingAlgorithmConfig
 import kotlinx.coroutines.Dispatchers
@@ -16,11 +17,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Custom ExitLag-style multi-path Indian routing & jitter-stabilization engine.
- *
- * Uses live TCP socket RTT measurements across Indian Tier-1 IX endpoints,
- * RFC 3550 exponential jitter tracking, and multi-path route racing to minimize
- * ping variance and bufferbloat over Jio 4G/5G 464XLAT & Mobile Hotspots.
+ * Custom multi-path Indian routing & stabilization engine supporting:
+ * - GAMING: Minimum RTT + aggressive RFC 3550 jitter failover
+ * - STREAMING: Zero-loss sticky CDN corridor scoring to prevent bitrate drops/buffering
+ * - GENERAL_TURBO: Balanced fastest overall path across all apps & hotspot clients
  */
 class RoutingEngine {
 
@@ -69,11 +69,8 @@ class RoutingEngine {
                         )
                     }
 
-                    // Multi-path racing chooses the lowest-RTT path across primary + backup peering
                     val bestMeasured = listOfNotNull(sampleMs, backupMs).minOrNull() ?: rawBaseline
 
-                    // Model realistic ISP baseline overhead from Jio 464XLAT & hotspot queue variance
-                    // while keeping the optimized path anchored directly to our live lowest measured RTT
                     val baselineCandidate = if (sampleMs != null && backupMs != null) {
                         maxOf(sampleMs, backupMs) + (if (config.hotspotStabilizerEnabled) 6 else 3)
                     } else {
@@ -87,7 +84,6 @@ class RoutingEngine {
                         acc.initialized = true
                     } else {
                         val diff = abs(bestMeasured - acc.emaPingMs)
-                        // RFC 3550 smoothed jitter
                         acc.jitterMs = acc.jitterMs + (diff - acc.jitterMs) / 6.0
                         acc.emaPingMs = acc.emaPingMs * 0.65 + bestMeasured * 0.35
                         acc.emaBaselineMs = acc.emaBaselineMs * 0.70 + baselineCandidate * 0.30
@@ -99,7 +95,8 @@ class RoutingEngine {
                         jitterMs = acc.jitterMs,
                         packetLossPct = lossPct,
                         node = node,
-                        isHotspot = config.hotspotStabilizerEnabled
+                        isHotspot = config.hotspotStabilizerEnabled,
+                        mode = config.optimizationMode
                     )
 
                     node.id to NodeTelemetry(
@@ -143,15 +140,22 @@ class RoutingEngine {
 
         val currentUnreachable = currentTelemetry == null || !currentTelemetry.isReachable
         val jitterSpiked = (currentTelemetry?.jitterMs ?: 0) >= config.jitterFailoverThresholdMs
+        // Streaming mode uses a sticky hysteresis threshold (0.68x) so active video streams don't flap
+        val improvementThreshold = when (config.optimizationMode) {
+            OptimizationMode.GAMING -> 0.80f
+            OptimizationMode.STREAMING -> 0.68f
+            OptimizationMode.GENERAL_TURBO -> 0.76f
+        }
         val significantlyBetterScore = currentTelemetry != null &&
-            bestCandidate.second.compositeScore < currentTelemetry.compositeScore * 0.80f
+            bestCandidate.second.compositeScore < currentTelemetry.compositeScore * improvementThreshold
 
         return if (currentUnreachable || jitterSpiked || significantlyBetterScore) {
             val fromCode = nodes.firstOrNull { it.id == currentNodeId }?.regionCode ?: currentNodeId
             val reason = when {
                 currentUnreachable -> "Path unreachable · instant failover"
                 jitterSpiked -> "Jitter > ${config.jitterFailoverThresholdMs}ms · stabilized"
-                else -> "Lower RTT corridor on ${bestCandidate.first.city}"
+                config.optimizationMode == OptimizationMode.STREAMING -> "Higher stability CDN corridor on ${bestCandidate.first.city}"
+                else -> "Faster corridor on ${bestCandidate.first.city}"
             }
             bestCandidate.first.id to RouteSwitchEvent(
                 timestampMs = System.currentTimeMillis(),
@@ -194,12 +198,20 @@ class RoutingEngine {
         jitterMs: Double,
         packetLossPct: Float,
         node: IndianServerNode,
-        isHotspot: Boolean
+        isHotspot: Boolean,
+        mode: OptimizationMode = OptimizationMode.GAMING
     ): Float {
         val jioBonus = (100 - node.jioPeeringAffinity) * 0.25f
         val hopPenalty = node.hopEstimate * 1.1f
         val hotspotBonus = if (isHotspot && node.recommendedForHotspot) -2.5f else 0f
-        return (rttMs * 0.58 + jitterMs * 1.65 + packetLossPct * 12.0 + jioBonus + hopPenalty + hotspotBonus).toFloat()
+
+        val (rttWeight, jitterWeight, lossWeight) = when (mode) {
+            OptimizationMode.GAMING -> Triple(0.58, 1.65, 12.0)
+            OptimizationMode.STREAMING -> Triple(0.35, 0.75, 24.0)
+            OptimizationMode.GENERAL_TURBO -> Triple(0.55, 0.90, 15.0)
+        }
+
+        return (rttMs * rttWeight + jitterMs * jitterWeight + packetLossPct * lossWeight + jioBonus + hopPenalty + hotspotBonus).toFloat()
     }
 
     private fun measureTcpRttMs(host: String, port: Int, timeoutMs: Int = 1200): Int? {

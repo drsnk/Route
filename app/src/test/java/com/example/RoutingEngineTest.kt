@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.model.NodeTelemetry
+import com.example.model.OptimizationMode
 import com.example.model.RoutingAlgorithmConfig
 import com.example.network.IndianNodeCatalog
 import com.example.network.RoutingEngine
@@ -24,17 +25,42 @@ class RoutingEngineTest {
             jitterMs = 2.0,
             packetLossPct = 0f,
             node = mumbaiNode,
-            isHotspot = true
+            isHotspot = true,
+            mode = OptimizationMode.GAMING
         )
         val sgScore = engine.computeCompositeScore(
             rttMs = 58.0,
             jitterMs = 6.0,
             packetLossPct = 0f,
             node = sgNode,
-            isHotspot = true
+            isHotspot = true,
+            mode = OptimizationMode.GAMING
         )
 
         assertTrue(mumbaiScore < sgScore)
+    }
+
+    @Test
+    fun streamingMode_penalizesPacketLossMoreHeavilyThanGamingMode() {
+        val node = IndianNodeCatalog.indianNodes.first { it.id == "bom_jio_ix" }
+        val gamingWithLoss = engine.computeCompositeScore(
+            rttMs = 30.0,
+            jitterMs = 4.0,
+            packetLossPct = 3.0f,
+            node = node,
+            isHotspot = false,
+            mode = OptimizationMode.GAMING
+        )
+        val streamingWithLoss = engine.computeCompositeScore(
+            rttMs = 30.0,
+            jitterMs = 4.0,
+            packetLossPct = 3.0f,
+            node = node,
+            isHotspot = false,
+            mode = OptimizationMode.STREAMING
+        )
+
+        assertTrue(streamingWithLoss > gamingWithLoss)
     }
 
     @Test
@@ -71,7 +97,11 @@ class RoutingEngineTest {
             nodes = nodes,
             telemetry = telemetry,
             currentNodeId = bom1.id,
-            config = RoutingAlgorithmConfig(autoSwitchBestNode = true, jitterFailoverThresholdMs = 14)
+            config = RoutingAlgorithmConfig(
+                optimizationMode = OptimizationMode.GAMING,
+                autoSwitchBestNode = true,
+                jitterFailoverThresholdMs = 14
+            )
         )
 
         assertEquals(bom2.id, selectedId)
@@ -80,7 +110,7 @@ class RoutingEngineTest {
     }
 
     @Test
-    fun evaluateRouteDecision_staysOnCurrentWhenStable() {
+    fun evaluateRouteDecision_staysOnCurrentWhenStreamingModeIsSticky() {
         val nodes = IndianNodeCatalog.indianNodes.take(2)
         val bom1 = nodes[0]
         val bom2 = nodes[1]
@@ -89,21 +119,21 @@ class RoutingEngineTest {
         val telemetry = mapOf(
             bom1.id to NodeTelemetry(
                 nodeId = bom1.id,
-                currentPingMs = 24,
-                baselinePingMs = 33,
-                jitterMs = 3,
+                currentPingMs = 30,
+                baselinePingMs = 39,
+                jitterMs = 10,
                 packetLossPct = 0f,
-                compositeScore = 26f,
+                compositeScore = 30f,
                 isReachable = true,
                 lastUpdatedMs = now
             ),
             bom2.id to NodeTelemetry(
                 nodeId = bom2.id,
-                currentPingMs = 27,
-                baselinePingMs = 35,
+                currentPingMs = 24,
+                baselinePingMs = 33,
                 jitterMs = 4,
                 packetLossPct = 0f,
-                compositeScore = 29f,
+                compositeScore = 25f, // 25 is > 30 * 0.68 (20.4), so sticky streaming avoids flapping
                 isReachable = true,
                 lastUpdatedMs = now
             )
@@ -113,7 +143,11 @@ class RoutingEngineTest {
             nodes = nodes,
             telemetry = telemetry,
             currentNodeId = bom1.id,
-            config = RoutingAlgorithmConfig(autoSwitchBestNode = true, jitterFailoverThresholdMs = 14)
+            config = RoutingAlgorithmConfig(
+                optimizationMode = OptimizationMode.STREAMING,
+                autoSwitchBestNode = true,
+                jitterFailoverThresholdMs = 28
+            )
         )
 
         assertEquals(bom1.id, selectedId)

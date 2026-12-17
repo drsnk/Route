@@ -2,12 +2,12 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Tactical Esports Telemetry Palette
-val ObsidianBg = Color(0xFF070B12)
-val SlateSurface = Color(0xFF0E1522)
-val SlateSurfaceElevated = Color(0xFF151F32)
-val SlateSurfaceHighest = Color(0xFF1D2A42)
-val HairlineBorder = Color(0xFF23324D)
+// Tactical OLED Power-Optimized Palette
+val ObsidianBg = Color(0xFF000000)
+val SlateSurface = Color(0xFF0A0F18)
+val SlateSurfaceElevated = Color(0xFF121A28)
+val SlateSurfaceHighest = Color(0xFF1A2436)
+val HairlineBorder = Color(0xFF1E2B40)
 
 val ElectricCyan = Color(0xFF00E5FF)
 val CyanMuted = Color(0xFF008394)

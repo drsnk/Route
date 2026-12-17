@@ -14,7 +14,9 @@ import com.example.model.LatencyPoint
 import com.example.model.LiveTunnelCounters
 import com.example.model.MtuPreset
 import com.example.model.NetworkEnvironment
+import com.example.model.NetworkTransport
 import com.example.model.NodeTelemetry
+import com.example.model.OptimizationMode
 import com.example.model.RouteSwitchEvent
 import com.example.model.RoutingAlgorithmConfig
 import com.example.model.Socks5BridgeStats
@@ -23,12 +25,14 @@ import com.example.network.IndianNodeCatalog
 import com.example.network.NetworkEnvironmentInspector
 import com.example.network.RoutingEngine
 import com.example.vpn.PulseVpnService
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -118,6 +122,9 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     private val _burstTest = MutableStateFlow(BurstTestResult())
     val burstTest: StateFlow<BurstTestResult> = _burstTest.asStateFlow()
 
+    private val _isUiForeground = MutableStateFlow(true)
+    private var telemetryJob: Job? = null
+
     private var activeSessionStartMs: Long = 0L
     private val activeSessionPoints = mutableListOf<LatencyPoint>()
 
@@ -125,6 +132,10 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         refreshEnvironment()
         refreshInstalledGames()
         startTelemetryLoop()
+    }
+
+    fun setUiForeground(foreground: Boolean) {
+        _isUiForeground.value = foreground
     }
 
     fun refreshEnvironment() {
@@ -140,9 +151,15 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startTelemetryLoop() {
-        viewModelScope.launch {
+        telemetryJob?.cancel()
+        telemetryJob = viewModelScope.launch {
             var tick = 0
             while (isActive) {
+                // Suspend cleanly with zero radio/CPU wakeups while app is in background
+                if (!_isUiForeground.value) {
+                    _isUiForeground.filter { it }.first()
+                }
+
                 val currentConfig = config.value
                 val currentNodeId = selectedNodeId.value
 
@@ -150,13 +167,23 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     _networkEnv.value = inspector.inspect()
                 }
 
-                // Probe all nodes every 3 ticks, or active + top 2 nodes every tick for responsive 1.2s graph
-                val nodesToProbe = if (tick % 3 == 0) {
-                    nodes
-                } else {
-                    val active = nodes.firstOrNull { it.id == currentNodeId }
-                    val others = nodes.filter { it.id != currentNodeId }.take(2)
-                    listOfNotNull(active) + others
+                if (_networkEnv.value.transport == NetworkTransport.OFFLINE) {
+                    tick++
+                    delay(4000L)
+                    continue
+                }
+
+                val fullSweepInterval = if (currentConfig.ecoPowerMode) 8 else 4
+                val nodesToProbe = when {
+                    tick % fullSweepInterval == 0 -> nodes
+                    currentConfig.ecoPowerMode -> listOfNotNull(
+                        nodes.firstOrNull { it.id == currentNodeId } ?: nodes.firstOrNull()
+                    )
+                    else -> {
+                        val active = nodes.firstOrNull { it.id == currentNodeId }
+                        val backup = nodes.firstOrNull { it.id != currentNodeId }
+                        listOfNotNull(active, backup)
+                    }
                 }
 
                 val latestProbe = routingEngine.probeAllNodes(nodesToProbe, currentConfig)
@@ -165,7 +192,6 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _nodeTelemetry.value = mergedTelemetry
 
-                // Check custom routing failover/optimization decision
                 val (nextNodeId, switchEvent) = routingEngine.evaluateRouteDecision(
                     nodes = nodes,
                     telemetry = mergedTelemetry,
@@ -186,7 +212,14 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 tick++
-                delay(1200L)
+                val isConnected = vpnStatus.value == VpnTunnelStatus.CONNECTED
+                val intervalMs = when {
+                    currentConfig.ecoPowerMode && isConnected -> 3500L
+                    currentConfig.ecoPowerMode -> 5000L
+                    isConnected -> 1800L
+                    else -> 3000L
+                }
+                delay(intervalMs)
             }
         }
     }
@@ -252,7 +285,32 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateConfig(transform: (RoutingAlgorithmConfig) -> RoutingAlgorithmConfig) {
         viewModelScope.launch {
+            val prevBridge = config.value.hotspotSocks5BridgeEnabled
             repository.updateConfig(transform)
+            val nextBridge = config.value.hotspotSocks5BridgeEnabled
+            if (prevBridge != nextBridge && vpnStatus.value == VpnTunnelStatus.CONNECTED) {
+                delay(120L)
+                startVpnOptimization()
+            }
+        }
+    }
+
+    fun selectOptimizationMode(mode: OptimizationMode) {
+        viewModelScope.launch {
+            repository.updateConfig { current ->
+                current.copy(
+                    optimizationMode = mode,
+                    mtuPreset = mode.recommendedMtu,
+                    jitterFailoverThresholdMs = mode.defaultJitterThresholdMs,
+                    multiPathRedundancy = true,
+                    dnsRacingEnabled = true
+                )
+            }
+            if (vpnStatus.value == VpnTunnelStatus.CONNECTED) {
+                // Re-apply tunnel immediately with the new mode's MTU, split-tunnel scope & buffer size
+                delay(120L)
+                startVpnOptimization()
+            }
         }
     }
 
@@ -275,6 +333,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(PulseVpnService.EXTRA_NODE_LABEL, activeNode.name)
             putExtra(PulseVpnService.EXTRA_DNS_RACING, cfg.dnsRacingEnabled)
             putExtra(PulseVpnService.EXTRA_SOCKS5_BRIDGE, cfg.hotspotSocks5BridgeEnabled)
+            putExtra(PulseVpnService.EXTRA_OPTIMIZATION_MODE, cfg.optimizationMode.name)
             putStringArrayListExtra(PulseVpnService.EXTRA_GAME_PACKAGES, ArrayList(activeGames))
         }
 
@@ -299,6 +358,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 .toInt()
                 .coerceAtLeast(1)
             val game = games.value.firstOrNull { it.id == selectedGameId.value } ?: games.value.first()
+            val mode = config.value.optimizationMode
+            val sessionLabel = when (mode) {
+                OptimizationMode.GAMING -> game.shortName
+                OptimizationMode.STREAMING -> "Streaming 4K"
+                OptimizationMode.GENERAL_TURBO -> "All Traffic"
+            }
             val node = nodes.firstOrNull { it.id == selectedNodeId.value } ?: nodes.first()
             val currentTel = _nodeTelemetry.value[node.id]
 
@@ -321,7 +386,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             if (activeSessionStartMs > 0L) {
                 repository.saveSession(
                     SessionHistoryEntity(
-                        gameName = game.shortName,
+                        gameName = sessionLabel,
                         nodeName = node.name,
                         regionCode = node.regionCode,
                         avgOptimizedPingMs = avgOpt,

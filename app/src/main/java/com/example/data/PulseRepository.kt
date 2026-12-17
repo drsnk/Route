@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.MtuPreset
+import com.example.model.OptimizationMode
 import com.example.model.RoutingAlgorithmConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,6 +22,7 @@ class PulseRepository(
     private val sessionDao: SessionHistoryDao
 ) {
     private object Keys {
+        val OPTIMIZATION_MODE = stringPreferencesKey("optimization_mode")
         val MULTI_PATH = booleanPreferencesKey("multi_path_redundancy")
         val AUTO_SWITCH = booleanPreferencesKey("auto_switch_best_node")
         val JITTER_THRESHOLD = intPreferencesKey("jitter_threshold_ms")
@@ -29,6 +31,7 @@ class PulseRepository(
         val HOTSPOT_SHIELD = booleanPreferencesKey("hotspot_stabilizer")
         val DNS_RACING = booleanPreferencesKey("dns_racing")
         val HOTSPOT_SOCKS5_BRIDGE = booleanPreferencesKey("hotspot_socks5_bridge")
+        val ECO_POWER_MODE = booleanPreferencesKey("eco_power_mode")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val SELECTED_GAME_ID = stringPreferencesKey("selected_game_id")
         val SELECTED_NODE_ID = stringPreferencesKey("selected_node_id")
@@ -38,17 +41,21 @@ class PulseRepository(
     val recentSessions: Flow<List<SessionHistoryEntity>> = sessionDao.observeRecentSessions()
 
     val configFlow: Flow<RoutingAlgorithmConfig> = context.pulseDataStore.data.map { prefs ->
+        val mode = OptimizationMode.entries.firstOrNull { it.name == prefs[Keys.OPTIMIZATION_MODE] }
+            ?: OptimizationMode.GAMING
         val mtuName = prefs[Keys.MTU_PRESET]
-        val mtuPreset = MtuPreset.entries.firstOrNull { it.name == mtuName } ?: MtuPreset.JIO_CLAT_1380
+        val mtuPreset = MtuPreset.entries.firstOrNull { it.name == mtuName } ?: mode.recommendedMtu
         RoutingAlgorithmConfig(
+            optimizationMode = mode,
             multiPathRedundancy = prefs[Keys.MULTI_PATH] ?: true,
             autoSwitchBestNode = prefs[Keys.AUTO_SWITCH] ?: true,
-            jitterFailoverThresholdMs = prefs[Keys.JITTER_THRESHOLD] ?: 14,
+            jitterFailoverThresholdMs = prefs[Keys.JITTER_THRESHOLD] ?: mode.defaultJitterThresholdMs,
             mtuPreset = mtuPreset,
             jioClatOptimization = prefs[Keys.JIO_CLAT] ?: true,
             hotspotStabilizerEnabled = prefs[Keys.HOTSPOT_SHIELD] ?: true,
             dnsRacingEnabled = prefs[Keys.DNS_RACING] ?: true,
-            hotspotSocks5BridgeEnabled = prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] ?: true,
+            hotspotSocks5BridgeEnabled = prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] ?: false,
+            ecoPowerMode = prefs[Keys.ECO_POWER_MODE] ?: true,
             darkTheme = prefs[Keys.DARK_THEME] ?: true
         )
     }
@@ -67,20 +74,25 @@ class PulseRepository(
 
     suspend fun updateConfig(transform: (RoutingAlgorithmConfig) -> RoutingAlgorithmConfig) {
         context.pulseDataStore.edit { prefs ->
+            val currentMode = OptimizationMode.entries.firstOrNull { it.name == prefs[Keys.OPTIMIZATION_MODE] }
+                ?: OptimizationMode.GAMING
             val currentMtu = MtuPreset.entries.firstOrNull { it.name == prefs[Keys.MTU_PRESET] }
-                ?: MtuPreset.JIO_CLAT_1380
+                ?: currentMode.recommendedMtu
             val current = RoutingAlgorithmConfig(
+                optimizationMode = currentMode,
                 multiPathRedundancy = prefs[Keys.MULTI_PATH] ?: true,
                 autoSwitchBestNode = prefs[Keys.AUTO_SWITCH] ?: true,
-                jitterFailoverThresholdMs = prefs[Keys.JITTER_THRESHOLD] ?: 14,
+                jitterFailoverThresholdMs = prefs[Keys.JITTER_THRESHOLD] ?: currentMode.defaultJitterThresholdMs,
                 mtuPreset = currentMtu,
                 jioClatOptimization = prefs[Keys.JIO_CLAT] ?: true,
                 hotspotStabilizerEnabled = prefs[Keys.HOTSPOT_SHIELD] ?: true,
                 dnsRacingEnabled = prefs[Keys.DNS_RACING] ?: true,
-                hotspotSocks5BridgeEnabled = prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] ?: true,
+                hotspotSocks5BridgeEnabled = prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] ?: false,
+                ecoPowerMode = prefs[Keys.ECO_POWER_MODE] ?: true,
                 darkTheme = prefs[Keys.DARK_THEME] ?: true
             )
             val updated = transform(current)
+            prefs[Keys.OPTIMIZATION_MODE] = updated.optimizationMode.name
             prefs[Keys.MULTI_PATH] = updated.multiPathRedundancy
             prefs[Keys.AUTO_SWITCH] = updated.autoSwitchBestNode
             prefs[Keys.JITTER_THRESHOLD] = updated.jitterFailoverThresholdMs
@@ -89,6 +101,7 @@ class PulseRepository(
             prefs[Keys.HOTSPOT_SHIELD] = updated.hotspotStabilizerEnabled
             prefs[Keys.DNS_RACING] = updated.dnsRacingEnabled
             prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] = updated.hotspotSocks5BridgeEnabled
+            prefs[Keys.ECO_POWER_MODE] = updated.ecoPowerMode
             prefs[Keys.DARK_THEME] = updated.darkTheme
         }
     }

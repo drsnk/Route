@@ -9,10 +9,44 @@ enum class NetworkTransport {
     OFFLINE
 }
 
+enum class OptimizationMode(
+    val title: String,
+    val shortTitle: String,
+    val tagline: String,
+    val recommendedMtu: MtuPreset,
+    val defaultJitterThresholdMs: Int,
+    val socketBufferBytes: Int
+) {
+    GAMING(
+        title = "Gaming Mode",
+        shortTitle = "Gaming",
+        tagline = "Lowest ping & anti-jitter for CODM, BGMI",
+        recommendedMtu = MtuPreset.JIO_CLAT_1380,
+        defaultJitterThresholdMs = 14,
+        socketBufferBytes = 16 * 1024
+    ),
+    STREAMING(
+        title = "Streaming Mode",
+        shortTitle = "Streaming",
+        tagline = "Zero-buffer 4K & lag-free live streams",
+        recommendedMtu = MtuPreset.HOTSPOT_SAFE_1420,
+        defaultJitterThresholdMs = 28,
+        socketBufferBytes = 64 * 1024
+    ),
+    GENERAL_TURBO(
+        title = "Fastest All Mode",
+        shortTitle = "All Traffic",
+        tagline = "Accelerates browsing, calls & all apps",
+        recommendedMtu = MtuPreset.HOTSPOT_SAFE_1420,
+        defaultJitterThresholdMs = 18,
+        socketBufferBytes = 32 * 1024
+    )
+}
+
 enum class MtuPreset(val mtu: Int, val label: String, val description: String) {
     JIO_CLAT_1380(1380, "1380 B · Jio 464XLAT", "Eliminates IPv6-to-IPv4 CLAT fragmentation on Jio 4G/5G"),
-    HOTSPOT_SAFE_1420(1420, "1420 B · Hotspot Safe", "Prevents Wi-Fi AP & RNDIS tethering packet splits"),
-    STANDARD_1500(1500, "1500 B · Standard", "Default Ethernet/Fiber MTU without clamping")
+    HOTSPOT_SAFE_1420(1420, "1420 B · Hotspot & Stream", "Balanced throughput for 4K streaming & Hotspot tethering"),
+    STANDARD_1500(1500, "1500 B · Max Payload", "Maximum chunk size for fiber & high-bitrate streaming")
 }
 
 enum class VpnTunnelStatus {
@@ -86,6 +120,7 @@ data class GameProfile(
 )
 
 data class RoutingAlgorithmConfig(
+    val optimizationMode: OptimizationMode = OptimizationMode.GAMING,
     val multiPathRedundancy: Boolean = true,
     val autoSwitchBestNode: Boolean = true,
     val jitterFailoverThresholdMs: Int = 14,
@@ -93,7 +128,8 @@ data class RoutingAlgorithmConfig(
     val jioClatOptimization: Boolean = true,
     val hotspotStabilizerEnabled: Boolean = true,
     val dnsRacingEnabled: Boolean = true,
-    val hotspotSocks5BridgeEnabled: Boolean = true,
+    val hotspotSocks5BridgeEnabled: Boolean = false,
+    val ecoPowerMode: Boolean = true,
     val darkTheme: Boolean = true
 )
 
