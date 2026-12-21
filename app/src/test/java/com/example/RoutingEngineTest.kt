@@ -1,11 +1,14 @@
 package com.example
 
+import com.example.model.CarrierProfile
 import com.example.model.NodeTelemetry
 import com.example.model.OptimizationMode
 import com.example.model.RoutingAlgorithmConfig
 import com.example.network.IndianNodeCatalog
+import com.example.network.NetworkEnvironmentInspector
 import com.example.network.RoutingEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -175,5 +178,77 @@ class RoutingEngineTest {
         )
 
         assertTrue(cleanLossScore < lossyScore)
+    }
+
+    @Test
+    fun classifyCarrier_detectsJioAirtelViAndWifiAccurately() {
+        assertEquals(
+            CarrierProfile.JIO,
+            NetworkEnvironmentInspector.classifyCarrier("Jio True5G", "", isWifiTransport = false)
+        )
+        assertEquals(
+            CarrierProfile.JIO,
+            NetworkEnvironmentInspector.classifyCarrier("", "405840", isWifiTransport = false)
+        )
+        assertEquals(
+            CarrierProfile.AIRTEL,
+            NetworkEnvironmentInspector.classifyCarrier("airtel", "", isWifiTransport = false)
+        )
+        assertEquals(
+            CarrierProfile.AIRTEL,
+            NetworkEnvironmentInspector.classifyCarrier("", "40410", isWifiTransport = false)
+        )
+        assertEquals(
+            CarrierProfile.VI,
+            NetworkEnvironmentInspector.classifyCarrier("Vi", "", isWifiTransport = false)
+        )
+        assertEquals(
+            CarrierProfile.VI,
+            NetworkEnvironmentInspector.classifyCarrier("Vodafone Idea", "", isWifiTransport = false)
+        )
+        assertEquals(
+            CarrierProfile.VI,
+            NetworkEnvironmentInspector.classifyCarrier("", "40420", isWifiTransport = false)
+        )
+        assertEquals(
+            CarrierProfile.WIFI,
+            NetworkEnvironmentInspector.classifyCarrier("Airtel", "40410", isWifiTransport = true)
+        )
+        assertEquals(
+            CarrierProfile.OTHER,
+            NetworkEnvironmentInspector.classifyCarrier("", "", isWifiTransport = false)
+        )
+    }
+
+    @Test
+    fun compositeScore_usesCarrierSpecificPeeringAffinity() {
+        val chennaiNode = IndianNodeCatalog.indianNodes.first { it.id == "maa_subsea_ix" }
+        val airtelScore = engine.computeCompositeScore(
+            rttMs = 30.0,
+            jitterMs = 3.0,
+            packetLossPct = 0f,
+            node = chennaiNode,
+            isHotspot = false,
+            mode = OptimizationMode.GAMING,
+            carrierProfile = CarrierProfile.AIRTEL
+        )
+        val jioScore = engine.computeCompositeScore(
+            rttMs = 30.0,
+            jitterMs = 3.0,
+            packetLossPct = 0f,
+            node = chennaiNode,
+            isHotspot = false,
+            mode = OptimizationMode.GAMING,
+            carrierProfile = CarrierProfile.JIO
+        )
+
+        assertTrue(airtelScore < jioScore)
+    }
+
+    @Test
+    fun defaultGames_startToggledOffByDefault() {
+        assertTrue(IndianNodeCatalog.defaultGames.isNotEmpty())
+        assertTrue(IndianNodeCatalog.defaultGames.all { !it.isBoostEnabled })
+        assertFalse(RoutingAlgorithmConfig().hotspotSocks5BridgeEnabled)
     }
 }

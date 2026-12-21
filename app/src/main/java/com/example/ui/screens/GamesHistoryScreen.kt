@@ -74,7 +74,7 @@ fun GamesHistoryScreen(
                         color = colorScheme.onBackground
                     )
                     Text(
-                        text = "Prioritize Indian UDP game ports & DNS inside the tunnel",
+                        text = "All games start OFF by default — toggle ON to split-tunnel",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colorScheme.onSurfaceVariant
                     )
@@ -216,7 +216,7 @@ fun GamesHistoryScreen(
                                 color = colorScheme.onSurface
                             )
                             Text(
-                                text = "Start an optimization session from Pulse to record your Jio & Hotspot ping improvements.",
+                                text = "Start an optimization session from Pulse to record your Jio, Airtel, Vi, Wi-Fi & Hotspot ping improvements.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colorScheme.onSurfaceVariant
                             )

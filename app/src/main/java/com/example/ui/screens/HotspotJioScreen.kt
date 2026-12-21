@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -33,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.CarrierProfile
 import com.example.model.MtuPreset
 import com.example.model.NetworkEnvironment
 import com.example.model.RoutingAlgorithmConfig
@@ -54,11 +58,13 @@ import com.example.ui.theme.SignalEmerald
 @Composable
 fun HotspotJioScreen(
     networkEnv: NetworkEnvironment,
+    effectiveCarrier: CarrierProfile,
     config: RoutingAlgorithmConfig,
     burstTest: BurstTestResult,
     vpnStatus: VpnTunnelStatus,
     socks5Stats: Socks5BridgeStats,
     onRefreshEnvironment: () -> Unit,
+    onSelectCarrierOverride: (CarrierProfile?) -> Unit,
     onSelectMtuPreset: (MtuPreset) -> Unit,
     onRunBurstTest: () -> Unit,
     onToggleSocks5Bridge: (Boolean) -> Unit,
@@ -94,7 +100,7 @@ fun HotspotJioScreen(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_hotspot_bridge_1797407510674),
-                                contentDescription = "Jio hotspot bridge stabilizer illustration",
+                                contentDescription = "Carrier and hotspot bridge stabilizer illustration",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -106,7 +112,7 @@ fun HotspotJioScreen(
                                 color = colorScheme.surface.copy(alpha = 0.88f)
                             ) {
                                 Text(
-                                    text = if (networkEnv.isJioDetected) "JIO 464XLAT ARCHITECTURE" else "HOTSPOT & CARRIER BRIDGE",
+                                    text = effectiveCarrier.badgeTitle,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colorScheme.primary,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -125,7 +131,7 @@ fun HotspotJioScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Jio & Hotspot Shield",
+                                        text = "Carrier & Hotspot Shield",
                                         style = MaterialTheme.typography.headlineMedium,
                                         color = colorScheme.onSurface
                                     )
@@ -149,6 +155,9 @@ fun HotspotJioScreen(
                             }
 
                             DiagnosticLine("Carrier / Link", networkEnv.carrierName)
+                            if (networkEnv.detectedMccMnc.isNotEmpty()) {
+                                DiagnosticLine("MCC / MNC", networkEnv.detectedMccMnc)
+                            }
                             DiagnosticLine(
                                 "IPv6 / 464XLAT CLAT",
                                 if (networkEnv.isIpv6ClatActive) "Active (v4-rmnet translation)" else "Standard Dual-Stack / IPv4"
@@ -174,6 +183,81 @@ fun HotspotJioScreen(
                 }
             }
 
+            // Carrier Profile Auto-Detect / Manual Override Selector
+            item {
+                val carrierOptions = listOf(
+                    null,
+                    CarrierProfile.JIO,
+                    CarrierProfile.AIRTEL,
+                    CarrierProfile.VI,
+                    CarrierProfile.WIFI
+                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, colorScheme.outline, MaterialTheme.shapes.large),
+                    shape = MaterialTheme.shapes.large,
+                    color = colorScheme.surface
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "CARRIER PROFILE (AUTO-DETECT + OVERRIDE)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(carrierOptions, key = { it?.name ?: "AUTO" }) { option ->
+                                val selected = config.carrierOverride == option
+                                val label = if (option == null) {
+                                    if (networkEnv.detectedCarrier != CarrierProfile.OTHER) {
+                                        "Auto (${networkEnv.detectedCarrier.shortName})"
+                                    } else {
+                                        "Auto"
+                                    }
+                                } else {
+                                    option.shortName
+                                }
+                                val tag = "carrier_chip_${option?.name?.lowercase() ?: "auto"}"
+                                Surface(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(
+                                            1.dp,
+                                            if (selected) colorScheme.primary else colorScheme.outline,
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { onSelectCarrierOverride(option) }
+                                        .testTag(tag),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) colorScheme.primaryContainer
+                                    else colorScheme.surfaceVariant
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) colorScheme.primary else colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = effectiveCarrier.optimizationNote,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             // MTU Clamping Selector
             item {
                 Surface(
@@ -188,12 +272,12 @@ fun HotspotJioScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "MTU CLAMPING (464XLAT + HOTSPOT)",
+                            text = "MTU CLAMPING (CARRIER + HOTSPOT)",
                             style = MaterialTheme.typography.labelMedium,
                             color = colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Reliance Jio routes IPv4 game packets inside IPv6 464XLAT headers. Lowering MTU avoids silent packet drops on hotspots.",
+                            text = "Jio & Vi often encapsulate IPv4 inside IPv6/464XLAT headers (1380B safe). Airtel & hotspots perform best at 1420B, while Wi-Fi broadband supports 1500B.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -271,7 +355,7 @@ fun HotspotJioScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "JIO BUFFERBLOAT & BURST PROBE",
+                                text = "${if (effectiveCarrier == CarrierProfile.OTHER) "INDIA" else effectiveCarrier.shortName.uppercase()} BUFFERBLOAT & BURST PROBE",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colorScheme.onSurfaceVariant
                             )

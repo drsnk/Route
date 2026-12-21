@@ -187,6 +187,7 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
     val routeSwitches by viewModel.routeSwitches.collectAsStateWithLifecycle()
     val burstTest by viewModel.burstTest.collectAsStateWithLifecycle()
     val sessions by viewModel.sessionHistory.collectAsStateWithLifecycle()
+    val effectiveCarrier = config.carrierOverride ?: networkEnv.detectedCarrier
 
     var hasNotificationPermission by remember {
         mutableStateOf(
@@ -472,6 +473,7 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
                             latencyHistory = latencyHistory,
                             graphWindow = graphWindow,
                             networkEnv = networkEnv,
+                            effectiveCarrier = effectiveCarrier,
                             config = config,
                             vpnStatus = vpnStatus,
                             counters = counters,
@@ -493,6 +495,7 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
                             nodes = viewModel.nodes,
                             selectedNodeId = selectedNodeId,
                             telemetry = telemetry,
+                            effectiveCarrier = effectiveCarrier,
                             config = config,
                             routeSwitches = routeSwitches,
                             onSelectNode = viewModel::selectNode,
@@ -503,11 +506,13 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
                     composable(PulseRoutes.HOTSPOT) {
                         HotspotJioScreen(
                             networkEnv = networkEnv,
+                            effectiveCarrier = effectiveCarrier,
                             config = config,
                             burstTest = burstTest,
                             vpnStatus = vpnStatus,
                             socks5Stats = socks5Stats,
                             onRefreshEnvironment = viewModel::refreshEnvironment,
+                            onSelectCarrierOverride = viewModel::selectCarrierOverride,
                             onSelectMtuPreset = viewModel::setMtuPreset,
                             onRunBurstTest = viewModel::runBurstStressTest,
                             onToggleSocks5Bridge = { enabled ->

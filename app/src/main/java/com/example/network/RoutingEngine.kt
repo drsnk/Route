@@ -1,5 +1,6 @@
 package com.example.network
 
+import com.example.model.CarrierProfile
 import com.example.model.IndianServerNode
 import com.example.model.LatencyPoint
 import com.example.model.NodeTelemetry
@@ -37,7 +38,8 @@ class RoutingEngine {
 
     suspend fun probeAllNodes(
         nodes: List<IndianServerNode>,
-        config: RoutingAlgorithmConfig
+        config: RoutingAlgorithmConfig,
+        carrierProfile: CarrierProfile = CarrierProfile.OTHER
     ): Map<String, NodeTelemetry> = withContext(Dispatchers.IO) {
         coroutineScope {
             val results = nodes.map { node ->
@@ -96,7 +98,8 @@ class RoutingEngine {
                         packetLossPct = lossPct,
                         node = node,
                         isHotspot = config.hotspotStabilizerEnabled,
-                        mode = config.optimizationMode
+                        mode = config.optimizationMode,
+                        carrierProfile = carrierProfile
                     )
 
                     node.id to NodeTelemetry(
@@ -201,9 +204,10 @@ class RoutingEngine {
         packetLossPct: Float,
         node: IndianServerNode,
         isHotspot: Boolean,
-        mode: OptimizationMode = OptimizationMode.GAMING
+        mode: OptimizationMode = OptimizationMode.GAMING,
+        carrierProfile: CarrierProfile = CarrierProfile.JIO
     ): Float {
-        val jioBonus = (100 - node.jioPeeringAffinity) * 0.25f
+        val peeringBonus = (100 - node.peeringAffinityFor(carrierProfile)) * 0.25f
         val hopPenalty = if (mode == OptimizationMode.DOWNLOADS) {
             node.hopEstimate * 1.8f
         } else {
@@ -218,7 +222,7 @@ class RoutingEngine {
             OptimizationMode.GENERAL_TURBO -> Triple(0.55, 0.90, 15.0)
         }
 
-        return (rttMs * rttWeight + jitterMs * jitterWeight + packetLossPct * lossWeight + jioBonus + hopPenalty + hotspotBonus).toFloat()
+        return (rttMs * rttWeight + jitterMs * jitterWeight + packetLossPct * lossWeight + peeringBonus + hopPenalty + hotspotBonus).toFloat()
     }
 
     private fun measureTcpRttMs(host: String, port: Int, timeoutMs: Int = 1200): Int? {

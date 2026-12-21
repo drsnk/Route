@@ -7,6 +7,7 @@ import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.telephony.TelephonyManager
+import com.example.model.CarrierProfile
 import com.example.model.GameProfile
 import com.example.model.MtuPreset
 import com.example.model.NetworkEnvironment
@@ -15,6 +16,37 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class NetworkEnvironmentInspector(private val context: Context) {
+
+    companion object {
+        private val JIO_MCC_MNC_PREFIXES = listOf("405840", "405854", "405855", "405856", "405857", "405858", "405859", "405860", "405861", "405862", "405863", "405864", "405865", "405866", "405867", "405868", "405869", "405870", "405871", "405872", "405873", "405874")
+        private val AIRTEL_MCC_MNC = setOf("40410", "40431", "40440", "40445", "40449", "40470", "40490", "40492", "40493", "40494", "40495", "40496", "40497", "40498", "40551", "40552", "40553", "40554", "40555", "40556")
+        private val VI_MCC_MNC = setOf("40404", "40407", "40411", "40412", "40413", "40414", "40415", "40419", "40420", "40422", "40424", "40427", "40430", "40443", "40444", "40446", "40456", "40460", "40478", "40482", "40484", "40486", "40487", "40488", "40489", "40566", "40567", "40570", "405750", "405751", "405752", "405753", "405754", "405755", "405756", "405799", "405845", "405846", "405847", "405848", "405849", "405850", "405851", "405852", "405853")
+
+        fun classifyCarrier(
+            carrierName: String,
+            mccMnc: String,
+            isWifiTransport: Boolean
+        ): CarrierProfile {
+            if (isWifiTransport) return CarrierProfile.WIFI
+
+            val lower = carrierName.trim().lowercase()
+            val code = mccMnc.trim()
+
+            return when {
+                lower.contains("jio") || lower.contains("reliance") ||
+                    JIO_MCC_MNC_PREFIXES.any { code.startsWith(it) } -> CarrierProfile.JIO
+
+                lower.contains("airtel") || lower.contains("bharti") ||
+                    code in AIRTEL_MCC_MNC -> CarrierProfile.AIRTEL
+
+                lower == "vi" || lower.startsWith("vi ") || lower.contains(" vi") ||
+                    lower.contains("vodafone") || lower.contains("idea") ||
+                    lower.contains("vil") || code in VI_MCC_MNC -> CarrierProfile.VI
+
+                else -> CarrierProfile.OTHER
+            }
+        }
+    }
 
     fun inspect(): NetworkEnvironment {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -30,8 +62,11 @@ class NetworkEnvironmentInspector(private val context: Context) {
             netOp.ifEmpty { simOp }
         }.getOrDefault("")
 
-        val isJio = carrierRaw.contains("jio", ignoreCase = true) ||
-            carrierRaw.contains("reliance", ignoreCase = true)
+        val mccMncRaw = runCatching {
+            val netCode = tm?.networkOperator.orEmpty().trim()
+            val simCode = tm?.simOperator.orEmpty().trim()
+            netCode.ifEmpty { simCode }
+        }.getOrDefault("")
 
         val transport = when {
             caps == null -> NetworkTransport.OFFLINE
@@ -52,6 +87,15 @@ class NetworkEnvironmentInspector(private val context: Context) {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkTransport.ETHERNET
             else -> NetworkTransport.CELLULAR_4G
         }
+
+        val isWifiTransport = transport == NetworkTransport.WIFI || transport == NetworkTransport.ETHERNET
+        val detectedCarrier = classifyCarrier(carrierRaw, mccMncRaw, isWifiTransport)
+        val simCarrier = classifyCarrier(carrierRaw, mccMncRaw, isWifiTransport = false)
+
+        val isJio = detectedCarrier == CarrierProfile.JIO
+        val isAirtel = detectedCarrier == CarrierProfile.AIRTEL
+        val isVi = detectedCarrier == CarrierProfile.VI
+        val isWifi = detectedCarrier == CarrierProfile.WIFI
 
         val interfaces = mutableListOf<String>()
         var isClatDetected = false
@@ -89,31 +133,54 @@ class NetworkEnvironmentInspector(private val context: Context) {
         val dnsServers = linkProps?.dnsServers?.mapNotNull { it.hostAddress } ?: emptyList()
 
         val hasIpv6Route = linkProps?.linkAddresses?.any { it.address.address.size == 16 } == true
-        val clatActive = isClatDetected || (isJio && hasIpv6Route && transport != NetworkTransport.WIFI)
+        val clatActive = isClatDetected || ((isJio || isVi) && hasIpv6Route && !isWifi)
         val hotspotActive = hotspotIface != null || transport == NetworkTransport.HOTSPOT_CLIENT
 
         val recommendedMtu = when {
-            clatActive || isJio -> MtuPreset.JIO_CLAT_1380
+            isJio || (clatActive && !isWifi) -> MtuPreset.JIO_CLAT_1380
+            isVi -> MtuPreset.JIO_CLAT_1380
+            isAirtel -> MtuPreset.HOTSPOT_SAFE_1420
             hotspotActive -> MtuPreset.HOTSPOT_SAFE_1420
-            else -> MtuPreset.JIO_CLAT_1380
+            isWifi -> MtuPreset.STANDARD_1500
+            else -> MtuPreset.HOTSPOT_SAFE_1420
+        }
+
+        val carrierDisplay = when {
+            isWifi -> if (simCarrier != CarrierProfile.OTHER) {
+                "Wi-Fi (SIM: ${simCarrier.shortName})"
+            } else {
+                "Wi-Fi / Broadband"
+            }
+            carrierRaw.isNotEmpty() -> carrierRaw
+            detectedCarrier != CarrierProfile.OTHER -> detectedCarrier.displayName
+            else -> "Cellular India"
         }
 
         val signalLabel = when {
             transport == NetworkTransport.OFFLINE -> "No active uplink"
-            hotspotActive && isJio -> "Jio Hotspot Bridge · 464XLAT"
+            hotspotActive && isJio -> "Jio Hotspot · 464XLAT"
+            hotspotActive && isAirtel -> "Airtel Hotspot Bridge"
+            hotspotActive && isVi -> "Vi Hotspot Bridge"
             hotspotActive -> "Hotspot Tethering Active"
             isJio && clatActive -> "Jio IPv6 + 464XLAT Detected"
             isJio -> "Jio India Network"
-            transport == NetworkTransport.WIFI -> "Wi-Fi Uplink (${linkMtu}B MTU)"
+            isAirtel -> "Airtel 4G/5G Auto-Detected"
+            isVi && clatActive -> "Vi IPv6 + CLAT Detected"
+            isVi -> "Vi 4G/5G Auto-Detected"
+            transport == NetworkTransport.ETHERNET -> "Ethernet (${linkMtu}B MTU)"
+            isWifi -> "Wi-Fi Auto-Detected (${linkMtu}B MTU)"
             else -> "Mobile Data (${carrierRaw.ifEmpty { "India" }})"
         }
 
         return NetworkEnvironment(
             transport = transport,
-            carrierName = carrierRaw.ifEmpty {
-                if (transport == NetworkTransport.WIFI) "Wi-Fi / Hotspot" else "Cellular India"
-            },
+            carrierName = carrierDisplay,
+            detectedCarrier = detectedCarrier,
+            detectedMccMnc = mccMncRaw,
             isJioDetected = isJio,
+            isAirtelDetected = isAirtel,
+            isViDetected = isVi,
+            isWifiDetected = isWifi,
             isIpv6ClatActive = clatActive,
             isHotspotTetheringActive = hotspotActive,
             hotspotInterfaceName = hotspotIface,

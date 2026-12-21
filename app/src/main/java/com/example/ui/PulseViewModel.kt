@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.PulseDatabase
 import com.example.data.PulseRepository
 import com.example.data.SessionHistoryEntity
+import com.example.model.CarrierProfile
 import com.example.model.GameProfile
 import com.example.model.IndianServerNode
 import com.example.model.LatencyPoint
@@ -85,9 +86,9 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     val games: StateFlow<List<GameProfile>> = combine(
         _baseGames,
-        repository.disabledGameIdsFlow
-    ) { list, disabledIds ->
-        list.map { it.copy(isBoostEnabled = it.id !in disabledIds) }
+        repository.enabledGameIdsFlow
+    ) { list, enabledIds ->
+        list.map { it.copy(isBoostEnabled = it.id in enabledIds) }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -186,7 +187,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                val latestProbe = routingEngine.probeAllNodes(nodesToProbe, currentConfig)
+                val activeCarrier = effectiveCarrier(currentConfig, _networkEnv.value)
+                val latestProbe = routingEngine.probeAllNodes(
+                    nodes = nodesToProbe,
+                    config = currentConfig,
+                    carrierProfile = activeCarrier
+                )
                 val mergedTelemetry = _nodeTelemetry.value.toMutableMap().apply {
                     putAll(latestProbe)
                 }
@@ -280,6 +286,25 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     fun setMtuPreset(preset: MtuPreset) {
         viewModelScope.launch {
             repository.updateConfig { it.copy(mtuPreset = preset) }
+        }
+    }
+
+    fun effectiveCarrier(cfg: RoutingAlgorithmConfig, env: NetworkEnvironment): CarrierProfile =
+        cfg.carrierOverride ?: env.detectedCarrier
+
+    fun selectCarrierOverride(profile: CarrierProfile?) {
+        viewModelScope.launch {
+            val resolved = profile ?: _networkEnv.value.detectedCarrier
+            repository.updateConfig { current ->
+                current.copy(
+                    carrierOverride = profile,
+                    mtuPreset = resolved.recommendedMtu
+                )
+            }
+            if (vpnStatus.value == VpnTunnelStatus.CONNECTED) {
+                delay(120L)
+                startVpnOptimization()
+            }
         }
     }
 
@@ -419,8 +444,13 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             val samples = mutableListOf<Int>()
             var failures = 0
 
+            val activeCarrier = effectiveCarrier(cfg, _networkEnv.value)
             repeat(8) {
-                val res = routingEngine.probeAllNodes(listOf(activeNode), cfg)[activeNode.id]
+                val res = routingEngine.probeAllNodes(
+                    nodes = listOf(activeNode),
+                    config = cfg,
+                    carrierProfile = activeCarrier
+                )[activeNode.id]
                 if (res != null && res.isReachable) {
                     samples.add(res.currentPingMs)
                 } else {
@@ -434,10 +464,11 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             val min = samples.minOrNull() ?: 0
             val jitter = (peak - min).coerceAtLeast(0)
             val loss = (failures * 100f) / 8f
+            val carrierLabel = if (activeCarrier == CarrierProfile.OTHER) "link" else activeCarrier.shortName
             val verdict = when {
-                samples.isEmpty() -> "Offline · Check cellular or hotspot uplink"
-                jitter <= 8 && loss == 0f -> "Tournament Ready · Ultra-low Jio variance"
-                jitter <= 18 && loss == 0f -> "Stable · 1380B MTU recommended for hotspot"
+                samples.isEmpty() -> "Offline · Check cellular or Wi-Fi uplink"
+                jitter <= 8 && loss == 0f -> "Tournament Ready · Ultra-low $carrierLabel variance"
+                jitter <= 18 && loss == 0f -> "Stable · ${activeCarrier.recommendedMtu.mtu}B MTU recommended for $carrierLabel"
                 else -> "High Bufferbloat · Enable Multi-Path Failover"
             }
 

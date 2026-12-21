@@ -8,15 +8,18 @@ object IndianNodeCatalog {
     val indianNodes: List<IndianServerNode> = listOf(
         IndianServerNode(
             id = "bom_jio_ix",
-            name = "Mumbai IX · Jio Core",
+            name = "Mumbai IX · West Core",
             city = "Mumbai",
             regionCode = "BOM-1",
-            provider = "Jio Peering / NIXI",
+            provider = "NIXI / Tier-1 Peering",
             probeHost = "1.1.1.1",
             probePort = 443,
             dnsPrimary = "1.1.1.1",
             dnsSecondary = "1.0.0.1",
             jioPeeringAffinity = 98,
+            airtelPeeringAffinity = 94,
+            viPeeringAffinity = 96,
+            wifiPeeringAffinity = 97,
             hopEstimate = 4,
             recommendedForHotspot = true
         ),
@@ -25,12 +28,15 @@ object IndianNodeCatalog {
             name = "Navi Mumbai · 5G Edge",
             city = "Navi Mumbai",
             regionCode = "BOM-2",
-            provider = "Jio True 5G / Cloud",
+            provider = "5G Core / Cloud Edge",
             probeHost = "1.0.0.1",
             probePort = 443,
             dnsPrimary = "1.0.0.1",
             dnsSecondary = "8.8.8.8",
             jioPeeringAffinity = 96,
+            airtelPeeringAffinity = 91,
+            viPeeringAffinity = 93,
+            wifiPeeringAffinity = 95,
             hopEstimate = 4,
             recommendedForHotspot = true
         ),
@@ -45,7 +51,10 @@ object IndianNodeCatalog {
             dnsPrimary = "8.8.8.8",
             dnsSecondary = "1.1.1.1",
             jioPeeringAffinity = 90,
-            hopEstimate = 6,
+            airtelPeeringAffinity = 97,
+            viPeeringAffinity = 94,
+            wifiPeeringAffinity = 94,
+            hopEstimate = 5,
             recommendedForHotspot = true
         ),
         IndianServerNode(
@@ -59,6 +68,9 @@ object IndianNodeCatalog {
             dnsPrimary = "9.9.9.9",
             dnsSecondary = "149.112.112.112",
             jioPeeringAffinity = 88,
+            airtelPeeringAffinity = 92,
+            viPeeringAffinity = 90,
+            wifiPeeringAffinity = 92,
             hopEstimate = 6,
             recommendedForHotspot = true
         ),
@@ -67,12 +79,15 @@ object IndianNodeCatalog {
             name = "Chennai · Subsea Gate",
             city = "Chennai",
             regionCode = "MAA-1",
-            provider = "NIXI South / SEA Cable",
+            provider = "Airtel Nxtra / SEA Cable",
             probeHost = "8.8.4.4",
             probePort = 443,
             dnsPrimary = "8.8.4.4",
             dnsSecondary = "1.1.1.1",
             jioPeeringAffinity = 86,
+            airtelPeeringAffinity = 98,
+            viPeeringAffinity = 89,
+            wifiPeeringAffinity = 95,
             hopEstimate = 5,
             recommendedForHotspot = false
         ),
@@ -87,7 +102,10 @@ object IndianNodeCatalog {
             dnsPrimary = "94.140.14.14",
             dnsSecondary = "94.140.15.15",
             jioPeeringAffinity = 87,
-            hopEstimate = 6,
+            airtelPeeringAffinity = 95,
+            viPeeringAffinity = 91,
+            wifiPeeringAffinity = 96,
+            hopEstimate = 5,
             recommendedForHotspot = true
         ),
         IndianServerNode(
@@ -101,6 +119,9 @@ object IndianNodeCatalog {
             dnsPrimary = "208.67.222.222",
             dnsSecondary = "1.1.1.1",
             jioPeeringAffinity = 74,
+            airtelPeeringAffinity = 88,
+            viPeeringAffinity = 78,
+            wifiPeeringAffinity = 84,
             hopEstimate = 9,
             recommendedForHotspot = false
         )
@@ -115,7 +136,8 @@ object IndianNodeCatalog {
             category = "FPS · Competitive",
             targetServerRegion = "Mumbai / Singapore",
             portsSummary = "UDP 7000-7999, 10000-10999",
-            recommendedNodeId = "bom_jio_ix"
+            recommendedNodeId = "bom_jio_ix",
+            isBoostEnabled = false
         ),
         GameProfile(
             id = "bgmi",
@@ -125,7 +147,8 @@ object IndianNodeCatalog {
             category = "Battle Royale",
             targetServerRegion = "Mumbai / Hyderabad",
             portsSummary = "UDP 17500, 10012-10499",
-            recommendedNodeId = "bom_navi_edge"
+            recommendedNodeId = "bom_navi_edge",
+            isBoostEnabled = false
         ),
         GameProfile(
             id = "ffmax",
@@ -135,7 +158,8 @@ object IndianNodeCatalog {
             category = "Battle Royale",
             targetServerRegion = "Mumbai / Chennai",
             portsSummary = "UDP 39698, TCP 39006",
-            recommendedNodeId = "bom_jio_ix"
+            recommendedNodeId = "bom_jio_ix",
+            isBoostEnabled = false
         ),
         GameProfile(
             id = "valorant_m",
@@ -145,7 +169,8 @@ object IndianNodeCatalog {
             category = "Tactical Shooter",
             targetServerRegion = "Mumbai (ap-south-1)",
             portsSummary = "UDP 7000-8500",
-            recommendedNodeId = "bom_jio_ix"
+            recommendedNodeId = "bom_jio_ix",
+            isBoostEnabled = false
         ),
         GameProfile(
             id = "mlbb",
@@ -155,7 +180,8 @@ object IndianNodeCatalog {
             category = "MOBA",
             targetServerRegion = "Chennai / Singapore",
             portsSummary = "UDP 5000-5221, TCP 5500",
-            recommendedNodeId = "maa_subsea_ix"
+            recommendedNodeId = "maa_subsea_ix",
+            isBoostEnabled = false
         ),
         GameProfile(
             id = "genshin",
@@ -165,7 +191,8 @@ object IndianNodeCatalog {
             category = "Action RPG",
             targetServerRegion = "Asia / Singapore",
             portsSummary = "UDP 22101-22102",
-            recommendedNodeId = "sin_sea_fallback"
+            recommendedNodeId = "sin_sea_fallback",
+            isBoostEnabled = false
         )
     )
 }

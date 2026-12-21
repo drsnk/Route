@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.CarrierProfile
 import com.example.model.MtuPreset
 import com.example.model.OptimizationMode
 import com.example.model.RoutingAlgorithmConfig
@@ -23,6 +24,7 @@ class PulseRepository(
 ) {
     private object Keys {
         val OPTIMIZATION_MODE = stringPreferencesKey("optimization_mode")
+        val CARRIER_OVERRIDE = stringPreferencesKey("carrier_override")
         val MULTI_PATH = booleanPreferencesKey("multi_path_redundancy")
         val AUTO_SWITCH = booleanPreferencesKey("auto_switch_best_node")
         val JITTER_THRESHOLD = intPreferencesKey("jitter_threshold_ms")
@@ -35,7 +37,8 @@ class PulseRepository(
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val SELECTED_GAME_ID = stringPreferencesKey("selected_game_id")
         val SELECTED_NODE_ID = stringPreferencesKey("selected_node_id")
-        val DISABLED_GAME_IDS = stringSetPreferencesKey("disabled_game_ids")
+        // Opt-in set: all games start toggled OFF by default
+        val ENABLED_GAME_IDS = stringSetPreferencesKey("enabled_game_ids")
     }
 
     val recentSessions: Flow<List<SessionHistoryEntity>> = sessionDao.observeRecentSessions()
@@ -43,10 +46,15 @@ class PulseRepository(
     val configFlow: Flow<RoutingAlgorithmConfig> = context.pulseDataStore.data.map { prefs ->
         val mode = OptimizationMode.entries.firstOrNull { it.name == prefs[Keys.OPTIMIZATION_MODE] }
             ?: OptimizationMode.GAMING
+        val carrierOverride = prefs[Keys.CARRIER_OVERRIDE]?.let { name ->
+            CarrierProfile.entries.firstOrNull { it.name == name }
+        }
         val mtuName = prefs[Keys.MTU_PRESET]
-        val mtuPreset = MtuPreset.entries.firstOrNull { it.name == mtuName } ?: mode.recommendedMtu
+        val mtuPreset = MtuPreset.entries.firstOrNull { it.name == mtuName }
+            ?: (carrierOverride?.recommendedMtu ?: mode.recommendedMtu)
         RoutingAlgorithmConfig(
             optimizationMode = mode,
+            carrierOverride = carrierOverride,
             multiPathRedundancy = prefs[Keys.MULTI_PATH] ?: true,
             autoSwitchBestNode = prefs[Keys.AUTO_SWITCH] ?: true,
             jitterFailoverThresholdMs = prefs[Keys.JITTER_THRESHOLD] ?: mode.defaultJitterThresholdMs,
@@ -68,18 +76,22 @@ class PulseRepository(
         prefs[Keys.SELECTED_NODE_ID] ?: "bom_jio_ix"
     }
 
-    val disabledGameIdsFlow: Flow<Set<String>> = context.pulseDataStore.data.map { prefs ->
-        prefs[Keys.DISABLED_GAME_IDS] ?: emptySet()
+    val enabledGameIdsFlow: Flow<Set<String>> = context.pulseDataStore.data.map { prefs ->
+        prefs[Keys.ENABLED_GAME_IDS] ?: emptySet()
     }
 
     suspend fun updateConfig(transform: (RoutingAlgorithmConfig) -> RoutingAlgorithmConfig) {
         context.pulseDataStore.edit { prefs ->
             val currentMode = OptimizationMode.entries.firstOrNull { it.name == prefs[Keys.OPTIMIZATION_MODE] }
                 ?: OptimizationMode.GAMING
+            val currentCarrierOverride = prefs[Keys.CARRIER_OVERRIDE]?.let { name ->
+                CarrierProfile.entries.firstOrNull { it.name == name }
+            }
             val currentMtu = MtuPreset.entries.firstOrNull { it.name == prefs[Keys.MTU_PRESET] }
-                ?: currentMode.recommendedMtu
+                ?: (currentCarrierOverride?.recommendedMtu ?: currentMode.recommendedMtu)
             val current = RoutingAlgorithmConfig(
                 optimizationMode = currentMode,
+                carrierOverride = currentCarrierOverride,
                 multiPathRedundancy = prefs[Keys.MULTI_PATH] ?: true,
                 autoSwitchBestNode = prefs[Keys.AUTO_SWITCH] ?: true,
                 jitterFailoverThresholdMs = prefs[Keys.JITTER_THRESHOLD] ?: currentMode.defaultJitterThresholdMs,
@@ -93,6 +105,11 @@ class PulseRepository(
             )
             val updated = transform(current)
             prefs[Keys.OPTIMIZATION_MODE] = updated.optimizationMode.name
+            if (updated.carrierOverride != null) {
+                prefs[Keys.CARRIER_OVERRIDE] = updated.carrierOverride.name
+            } else {
+                prefs.remove(Keys.CARRIER_OVERRIDE)
+            }
             prefs[Keys.MULTI_PATH] = updated.multiPathRedundancy
             prefs[Keys.AUTO_SWITCH] = updated.autoSwitchBestNode
             prefs[Keys.JITTER_THRESHOLD] = updated.jitterFailoverThresholdMs
@@ -116,9 +133,9 @@ class PulseRepository(
 
     suspend fun toggleGameBoost(gameId: String, enabled: Boolean) {
         context.pulseDataStore.edit { prefs ->
-            val current = prefs[Keys.DISABLED_GAME_IDS]?.toMutableSet() ?: mutableSetOf()
-            if (enabled) current.remove(gameId) else current.add(gameId)
-            prefs[Keys.DISABLED_GAME_IDS] = current
+            val current = prefs[Keys.ENABLED_GAME_IDS]?.toMutableSet() ?: mutableSetOf()
+            if (enabled) current.add(gameId) else current.remove(gameId)
+            prefs[Keys.ENABLED_GAME_IDS] = current
         }
     }
 

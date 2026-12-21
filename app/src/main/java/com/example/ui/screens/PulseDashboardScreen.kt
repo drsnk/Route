@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.CarrierProfile
 import com.example.model.GameProfile
 import com.example.model.IndianServerNode
 import com.example.model.LatencyPoint
@@ -87,6 +88,7 @@ fun PulseDashboardScreen(
     latencyHistory: List<LatencyPoint>,
     graphWindow: GraphWindow,
     networkEnv: NetworkEnvironment,
+    effectiveCarrier: CarrierProfile,
     config: RoutingAlgorithmConfig,
     vpnStatus: VpnTunnelStatus,
     counters: LiveTunnelCounters,
@@ -195,6 +197,7 @@ fun PulseDashboardScreen(
                     activeNode = activeNode,
                     telemetry = activeTelemetry,
                     networkEnv = networkEnv,
+                    effectiveCarrier = effectiveCarrier,
                     config = config,
                     vpnStatus = vpnStatus,
                     onToggleBoost = onToggleBoost,
@@ -437,6 +440,7 @@ private fun CleanHeroCard(
     activeNode: IndianServerNode,
     telemetry: NodeTelemetry?,
     networkEnv: NetworkEnvironment,
+    effectiveCarrier: CarrierProfile,
     config: RoutingAlgorithmConfig,
     vpnStatus: VpnTunnelStatus,
     onToggleBoost: () -> Unit,
@@ -515,8 +519,11 @@ private fun CleanHeroCard(
                     color = colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = if (networkEnv.isJioDetected) "Jio · ${activeNode.regionCode}"
-                        else activeNode.regionCode,
+                        text = if (effectiveCarrier != CarrierProfile.OTHER) {
+                            "${effectiveCarrier.shortName} · ${activeNode.regionCode}"
+                        } else {
+                            activeNode.regionCode
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)

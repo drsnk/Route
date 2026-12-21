@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.model.CarrierProfile
 import com.example.model.IndianServerNode
 import com.example.model.NodeTelemetry
 import com.example.model.RouteSwitchEvent
@@ -56,6 +57,7 @@ fun RoutesNodesScreen(
     nodes: List<IndianServerNode>,
     selectedNodeId: String,
     telemetry: Map<String, NodeTelemetry>,
+    effectiveCarrier: CarrierProfile,
     config: RoutingAlgorithmConfig,
     routeSwitches: List<RouteSwitchEvent>,
     onSelectNode: (String) -> Unit,
@@ -92,7 +94,11 @@ fun RoutesNodesScreen(
                             color = colorScheme.onBackground
                         )
                         Text(
-                            text = "Live TCP RTT & Jio peering composite ranking",
+                            text = if (effectiveCarrier == CarrierProfile.OTHER) {
+                                "Live TCP RTT & India peering composite ranking"
+                            } else {
+                                "Live TCP RTT & ${effectiveCarrier.shortName} peering composite ranking"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = colorScheme.onSurfaceVariant
                         )
@@ -124,6 +130,7 @@ fun RoutesNodesScreen(
                 IndianNodeRowCard(
                     node = node,
                     telemetry = t,
+                    effectiveCarrier = effectiveCarrier,
                     isSelected = isSelected,
                     onClick = { onSelectNode(node.id) }
                 )
@@ -322,6 +329,7 @@ fun RoutesNodesScreen(
 private fun IndianNodeRowCard(
     node: IndianServerNode,
     telemetry: NodeTelemetry?,
+    effectiveCarrier: CarrierProfile,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
@@ -420,14 +428,20 @@ private fun IndianNodeRowCard(
 
             Spacer(Modifier.height(10.dp))
 
-            // Jio Peering Affinity Meter
+            // Active Carrier Peering Affinity Meter
+            val peeringAffinity = node.peeringAffinityFor(effectiveCarrier)
+            val peeringLabel = if (effectiveCarrier == CarrierProfile.OTHER) {
+                "INDIA PEERING $peeringAffinity%"
+            } else {
+                "${effectiveCarrier.shortName.uppercase()} PEERING $peeringAffinity%"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "JIO PEERING ${node.jioPeeringAffinity}%",
+                    text = peeringLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = colorScheme.onSurfaceVariant
                 )
@@ -441,10 +455,10 @@ private fun IndianNodeRowCard(
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .fillMaxWidth(node.jioPeeringAffinity / 100f)
+                            .fillMaxWidth(peeringAffinity / 100f)
                             .clip(CircleShape)
                             .background(
-                                if (node.jioPeeringAffinity >= 90) SignalEmerald else colorScheme.primary
+                                if (peeringAffinity >= 90) SignalEmerald else colorScheme.primary
                             )
                     )
                 }

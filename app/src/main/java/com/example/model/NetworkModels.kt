@@ -9,6 +9,50 @@ enum class NetworkTransport {
     OFFLINE
 }
 
+enum class CarrierProfile(
+    val shortName: String,
+    val displayName: String,
+    val badgeTitle: String,
+    val recommendedMtu: MtuPreset,
+    val optimizationNote: String
+) {
+    JIO(
+        shortName = "Jio",
+        displayName = "Reliance Jio 4G/5G",
+        badgeTitle = "JIO 464XLAT PROFILE",
+        recommendedMtu = MtuPreset.JIO_CLAT_1380,
+        optimizationNote = "IPv6-to-IPv4 464XLAT MTU clamp & direct Jio IX peering"
+    ),
+    AIRTEL(
+        shortName = "Airtel",
+        displayName = "Bharti Airtel 4G/5G",
+        badgeTitle = "AIRTEL 4G/5G PROFILE",
+        recommendedMtu = MtuPreset.HOTSPOT_SAFE_1420,
+        optimizationNote = "Balanced 1420B MTU & Bharti/NIXI low-hop IX routing"
+    ),
+    VI(
+        shortName = "Vi",
+        displayName = "Vi (Vodafone Idea) 4G/5G",
+        badgeTitle = "VI 4G/5G PROFILE",
+        recommendedMtu = MtuPreset.JIO_CLAT_1380,
+        optimizationNote = "Anti-fragmentation 1380B MTU & CGNAT jitter pacing"
+    ),
+    WIFI(
+        shortName = "Wi-Fi",
+        displayName = "Wi-Fi / Broadband",
+        badgeTitle = "WIFI BROADBAND PROFILE",
+        recommendedMtu = MtuPreset.STANDARD_1500,
+        optimizationNote = "Full 1500B payload MTU & lowest-latency fiber IX selection"
+    ),
+    OTHER(
+        shortName = "Auto",
+        displayName = "Indian Network",
+        badgeTitle = "INDIA AUTO PROFILE",
+        recommendedMtu = MtuPreset.HOTSPOT_SAFE_1420,
+        optimizationNote = "Adaptive multi-path routing for Indian mobile & broadband"
+    )
+}
+
 enum class OptimizationMode(
     val title: String,
     val shortTitle: String,
@@ -52,9 +96,9 @@ enum class OptimizationMode(
 }
 
 enum class MtuPreset(val mtu: Int, val label: String, val description: String) {
-    JIO_CLAT_1380(1380, "1380 B · Jio 464XLAT", "Eliminates IPv6-to-IPv4 CLAT fragmentation on Jio 4G/5G"),
-    HOTSPOT_SAFE_1420(1420, "1420 B · Hotspot & Stream", "Balanced throughput for 4K streaming & Hotspot tethering"),
-    STANDARD_1500(1500, "1500 B · Max Payload", "Maximum chunk size for fiber & high-bitrate streaming")
+    JIO_CLAT_1380(1380, "1380 B · Jio & Vi Safe", "Eliminates IPv6/464XLAT & CGNAT fragmentation on Jio & Vi"),
+    HOTSPOT_SAFE_1420(1420, "1420 B · Airtel & Hotspot", "Balanced throughput for Airtel 4G/5G, streaming & hotspots"),
+    STANDARD_1500(1500, "1500 B · Wi-Fi / Max", "Full payload size for Wi-Fi broadband & fast downloads")
 }
 
 enum class VpnTunnelStatus {
@@ -75,9 +119,20 @@ data class IndianServerNode(
     val dnsPrimary: String,
     val dnsSecondary: String,
     val jioPeeringAffinity: Int, // 1..100 score for Jio IX direct peering
+    val airtelPeeringAffinity: Int = jioPeeringAffinity,
+    val viPeeringAffinity: Int = jioPeeringAffinity,
+    val wifiPeeringAffinity: Int = jioPeeringAffinity,
     val hopEstimate: Int,
     val recommendedForHotspot: Boolean
-)
+) {
+    fun peeringAffinityFor(profile: CarrierProfile): Int = when (profile) {
+        CarrierProfile.JIO -> jioPeeringAffinity
+        CarrierProfile.AIRTEL -> airtelPeeringAffinity
+        CarrierProfile.VI -> viPeeringAffinity
+        CarrierProfile.WIFI -> wifiPeeringAffinity
+        CarrierProfile.OTHER -> (jioPeeringAffinity + airtelPeeringAffinity + viPeeringAffinity) / 3
+    }
+}
 
 data class NodeTelemetry(
     val nodeId: String,
@@ -102,14 +157,19 @@ data class LatencyPoint(
 data class NetworkEnvironment(
     val transport: NetworkTransport = NetworkTransport.OFFLINE,
     val carrierName: String = "Scanning…",
+    val detectedCarrier: CarrierProfile = CarrierProfile.OTHER,
+    val detectedMccMnc: String = "",
     val isJioDetected: Boolean = false,
+    val isAirtelDetected: Boolean = false,
+    val isViDetected: Boolean = false,
+    val isWifiDetected: Boolean = false,
     val isIpv6ClatActive: Boolean = false,
     val isHotspotTetheringActive: Boolean = false,
     val hotspotInterfaceName: String? = null,
     val hotspotGatewayIp: String? = null,
     val activeInterfaces: List<String> = emptyList(),
     val detectedMtu: Int = 1500,
-    val recommendedMtu: MtuPreset = MtuPreset.JIO_CLAT_1380,
+    val recommendedMtu: MtuPreset = MtuPreset.HOTSPOT_SAFE_1420,
     val dnsServers: List<String> = emptyList(),
     val signalQualityLabel: String = "Checking link"
 )
@@ -124,11 +184,12 @@ data class GameProfile(
     val portsSummary: String,
     val recommendedNodeId: String,
     val isInstalled: Boolean = false,
-    val isBoostEnabled: Boolean = true
+    val isBoostEnabled: Boolean = false
 )
 
 data class RoutingAlgorithmConfig(
     val optimizationMode: OptimizationMode = OptimizationMode.GAMING,
+    val carrierOverride: CarrierProfile? = null, // null = Auto-detect active SIM / Wi-Fi
     val multiPathRedundancy: Boolean = true,
     val autoSwitchBestNode: Boolean = true,
     val jitterFailoverThresholdMs: Int = 14,
