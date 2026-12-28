@@ -46,12 +46,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.CarrierProfile
+import com.example.model.LiveTunnelCounters
 import com.example.model.MtuPreset
 import com.example.model.NetworkEnvironment
 import com.example.model.RoutingAlgorithmConfig
+import com.example.model.SiteCheckResult
 import com.example.model.Socks5BridgeStats
 import com.example.model.VpnTunnelStatus
 import com.example.ui.BurstTestResult
+import com.example.ui.components.DnsSecurityCard
 import com.example.ui.theme.BaselineAmber
 import com.example.ui.theme.SignalEmerald
 
@@ -62,11 +65,17 @@ fun HotspotJioScreen(
     config: RoutingAlgorithmConfig,
     burstTest: BurstTestResult,
     vpnStatus: VpnTunnelStatus,
+    counters: LiveTunnelCounters,
+    siteCheckResult: SiteCheckResult?,
+    isCheckingSite: Boolean,
     socks5Stats: Socks5BridgeStats,
     onRefreshEnvironment: () -> Unit,
     onSelectCarrierOverride: (CarrierProfile?) -> Unit,
     onSelectMtuPreset: (MtuPreset) -> Unit,
     onRunBurstTest: () -> Unit,
+    onToggleEncryptedDoh: (Boolean) -> Unit,
+    onCheckSite: (String) -> Unit,
+    onClearSiteCheck: () -> Unit,
     onToggleSocks5Bridge: (Boolean) -> Unit,
     onToggleBoost: () -> Unit,
     modifier: Modifier = Modifier
@@ -425,6 +434,20 @@ fun HotspotJioScreen(
                         }
                     }
                 }
+            }
+
+            // Encrypted DNS (DoH) + On-Demand ISP Block Detector
+            item {
+                DnsSecurityCard(
+                    encryptedDohEnabled = config.encryptedDohEnabled,
+                    vpnStatus = vpnStatus,
+                    counters = counters,
+                    siteCheckResult = siteCheckResult,
+                    isCheckingSite = isCheckingSite,
+                    onToggleEncryptedDoh = onToggleEncryptedDoh,
+                    onCheckSite = onCheckSite,
+                    onClearSiteCheck = onClearSiteCheck
+                )
             }
 
             // iPad Pro / Tethered Device SOCKS5 (TCP + UDP) Bridge Card

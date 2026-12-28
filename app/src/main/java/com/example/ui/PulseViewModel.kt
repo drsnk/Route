@@ -20,8 +20,10 @@ import com.example.model.NodeTelemetry
 import com.example.model.OptimizationMode
 import com.example.model.RouteSwitchEvent
 import com.example.model.RoutingAlgorithmConfig
+import com.example.model.SiteCheckResult
 import com.example.model.Socks5BridgeStats
 import com.example.model.VpnTunnelStatus
+import com.example.network.BlockDetector
 import com.example.network.IndianNodeCatalog
 import com.example.network.NetworkEnvironmentInspector
 import com.example.network.RoutingEngine
@@ -61,6 +63,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PulseRepository(application, database.sessionHistoryDao())
     private val inspector = NetworkEnvironmentInspector(application)
     private val routingEngine = RoutingEngine()
+    private val blockDetector = BlockDetector()
 
     val nodes: List<IndianServerNode> = IndianNodeCatalog.indianNodes
 
@@ -122,6 +125,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _burstTest = MutableStateFlow(BurstTestResult())
     val burstTest: StateFlow<BurstTestResult> = _burstTest.asStateFlow()
+
+    private val _siteCheckResult = MutableStateFlow<SiteCheckResult?>(null)
+    val siteCheckResult: StateFlow<SiteCheckResult?> = _siteCheckResult.asStateFlow()
+
+    private val _isCheckingSite = MutableStateFlow(false)
+    val isCheckingSite: StateFlow<Boolean> = _isCheckingSite.asStateFlow()
 
     private val _isUiForeground = MutableStateFlow(true)
     private var telemetryJob: Job? = null
@@ -311,13 +320,31 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     fun updateConfig(transform: (RoutingAlgorithmConfig) -> RoutingAlgorithmConfig) {
         viewModelScope.launch {
             val prevBridge = config.value.hotspotSocks5BridgeEnabled
+            val prevDoh = config.value.encryptedDohEnabled
             repository.updateConfig(transform)
             val nextBridge = config.value.hotspotSocks5BridgeEnabled
-            if (prevBridge != nextBridge && vpnStatus.value == VpnTunnelStatus.CONNECTED) {
+            val nextDoh = config.value.encryptedDohEnabled
+            if ((prevBridge != nextBridge || prevDoh != nextDoh) && vpnStatus.value == VpnTunnelStatus.CONNECTED) {
                 delay(120L)
                 startVpnOptimization()
             }
         }
+    }
+
+    fun checkWebsite(rawDomain: String) {
+        if (_isCheckingSite.value) return
+        viewModelScope.launch {
+            _isCheckingSite.value = true
+            _siteCheckResult.value = blockDetector.checkDomain(
+                rawDomain = rawDomain,
+                ispDnsServers = _networkEnv.value.dnsServers
+            )
+            _isCheckingSite.value = false
+        }
+    }
+
+    fun clearSiteCheck() {
+        _siteCheckResult.value = null
     }
 
     fun selectOptimizationMode(mode: OptimizationMode) {
@@ -357,6 +384,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(PulseVpnService.EXTRA_SECONDARY_DNS, activeNode.dnsSecondary)
             putExtra(PulseVpnService.EXTRA_NODE_LABEL, activeNode.name)
             putExtra(PulseVpnService.EXTRA_DNS_RACING, cfg.dnsRacingEnabled)
+            putExtra(PulseVpnService.EXTRA_ENCRYPTED_DOH, cfg.encryptedDohEnabled)
             putExtra(PulseVpnService.EXTRA_SOCKS5_BRIDGE, cfg.hotspotSocks5BridgeEnabled)
             putExtra(PulseVpnService.EXTRA_OPTIMIZATION_MODE, cfg.optimizationMode.name)
             putStringArrayListExtra(PulseVpnService.EXTRA_GAME_PACKAGES, ArrayList(activeGames))

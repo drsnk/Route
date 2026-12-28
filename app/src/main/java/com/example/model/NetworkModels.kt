@@ -197,6 +197,7 @@ data class RoutingAlgorithmConfig(
     val jioClatOptimization: Boolean = true,
     val hotspotStabilizerEnabled: Boolean = true,
     val dnsRacingEnabled: Boolean = true,
+    val encryptedDohEnabled: Boolean = true,
     val hotspotSocks5BridgeEnabled: Boolean = false,
     val ecoPowerMode: Boolean = true,
     val darkTheme: Boolean = true
@@ -212,8 +213,27 @@ data class RouteSwitchEvent(
 data class LiveTunnelCounters(
     val packetsInspected: Long = 0L,
     val dnsQueriesRaced: Long = 0L,
+    val dohQueriesEncrypted: Long = 0L,
+    val dnsCacheHits: Long = 0L,
     val lastDnsRaceWinner: String = "—",
     val lastDnsRaceMs: Int = 0
+)
+
+enum class SiteBlockVerdict(val label: String) {
+    ACCESSIBLE("REACHABLE"),
+    DNS_TAMPERED("DNS TAMPERED"),
+    SNI_OR_DPI_BLOCKED("DPI / SNI BLOCK"),
+    IP_OR_TIMEOUT_BLOCKED("IP BLOCK / TIMEOUT"),
+    ERROR("CHECK ERROR")
+}
+
+data class SiteCheckResult(
+    val domain: String,
+    val verdict: SiteBlockVerdict,
+    val summary: String,
+    val ispDnsIps: List<String> = emptyList(),
+    val dohDnsIps: List<String> = emptyList(),
+    val tlsRttMs: Int = 0
 )
 
 data class Socks5BridgeStats(

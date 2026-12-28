@@ -186,6 +186,8 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
     val socks5Stats by viewModel.socks5Stats.collectAsStateWithLifecycle()
     val routeSwitches by viewModel.routeSwitches.collectAsStateWithLifecycle()
     val burstTest by viewModel.burstTest.collectAsStateWithLifecycle()
+    val siteCheckResult by viewModel.siteCheckResult.collectAsStateWithLifecycle()
+    val isCheckingSite by viewModel.isCheckingSite.collectAsStateWithLifecycle()
     val sessions by viewModel.sessionHistory.collectAsStateWithLifecycle()
     val effectiveCarrier = config.carrierOverride ?: networkEnv.detectedCarrier
 
@@ -510,11 +512,19 @@ fun PulseRouteApp(viewModel: PulseViewModel) {
                             config = config,
                             burstTest = burstTest,
                             vpnStatus = vpnStatus,
+                            counters = counters,
+                            siteCheckResult = siteCheckResult,
+                            isCheckingSite = isCheckingSite,
                             socks5Stats = socks5Stats,
                             onRefreshEnvironment = viewModel::refreshEnvironment,
                             onSelectCarrierOverride = viewModel::selectCarrierOverride,
                             onSelectMtuPreset = viewModel::setMtuPreset,
                             onRunBurstTest = viewModel::runBurstStressTest,
+                            onToggleEncryptedDoh = { enabled ->
+                                viewModel.updateConfig { it.copy(encryptedDohEnabled = enabled) }
+                            },
+                            onCheckSite = viewModel::checkWebsite,
+                            onClearSiteCheck = viewModel::clearSiteCheck,
                             onToggleSocks5Bridge = { enabled ->
                                 viewModel.updateConfig { it.copy(hotspotSocks5BridgeEnabled = enabled) }
                             },

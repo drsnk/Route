@@ -32,6 +32,7 @@ class PulseRepository(
         val JIO_CLAT = booleanPreferencesKey("jio_clat_optimization")
         val HOTSPOT_SHIELD = booleanPreferencesKey("hotspot_stabilizer")
         val DNS_RACING = booleanPreferencesKey("dns_racing")
+        val ENCRYPTED_DOH = booleanPreferencesKey("encrypted_doh_enabled")
         val HOTSPOT_SOCKS5_BRIDGE = booleanPreferencesKey("hotspot_socks5_bridge")
         val ECO_POWER_MODE = booleanPreferencesKey("eco_power_mode")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
@@ -62,6 +63,7 @@ class PulseRepository(
             jioClatOptimization = prefs[Keys.JIO_CLAT] ?: true,
             hotspotStabilizerEnabled = prefs[Keys.HOTSPOT_SHIELD] ?: true,
             dnsRacingEnabled = prefs[Keys.DNS_RACING] ?: true,
+            encryptedDohEnabled = prefs[Keys.ENCRYPTED_DOH] ?: true,
             hotspotSocks5BridgeEnabled = prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] ?: false,
             ecoPowerMode = prefs[Keys.ECO_POWER_MODE] ?: true,
             darkTheme = prefs[Keys.DARK_THEME] ?: true
@@ -99,6 +101,7 @@ class PulseRepository(
                 jioClatOptimization = prefs[Keys.JIO_CLAT] ?: true,
                 hotspotStabilizerEnabled = prefs[Keys.HOTSPOT_SHIELD] ?: true,
                 dnsRacingEnabled = prefs[Keys.DNS_RACING] ?: true,
+                encryptedDohEnabled = prefs[Keys.ENCRYPTED_DOH] ?: true,
                 hotspotSocks5BridgeEnabled = prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] ?: false,
                 ecoPowerMode = prefs[Keys.ECO_POWER_MODE] ?: true,
                 darkTheme = prefs[Keys.DARK_THEME] ?: true
@@ -117,6 +120,7 @@ class PulseRepository(
             prefs[Keys.JIO_CLAT] = updated.jioClatOptimization
             prefs[Keys.HOTSPOT_SHIELD] = updated.hotspotStabilizerEnabled
             prefs[Keys.DNS_RACING] = updated.dnsRacingEnabled
+            prefs[Keys.ENCRYPTED_DOH] = updated.encryptedDohEnabled
             prefs[Keys.HOTSPOT_SOCKS5_BRIDGE] = updated.hotspotSocks5BridgeEnabled
             prefs[Keys.ECO_POWER_MODE] = updated.ecoPowerMode
             prefs[Keys.DARK_THEME] = updated.darkTheme

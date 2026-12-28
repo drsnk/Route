@@ -17,6 +17,7 @@ import com.example.model.LiveTunnelCounters
 import com.example.model.OptimizationMode
 import com.example.model.Socks5BridgeStats
 import com.example.model.VpnTunnelStatus
+import com.example.network.DohDnsClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +47,7 @@ class PulseVpnService : VpnService() {
         const val EXTRA_NODE_LABEL = "extra_node_label"
         const val EXTRA_GAME_PACKAGES = "extra_game_packages"
         const val EXTRA_DNS_RACING = "extra_dns_racing"
+        const val EXTRA_ENCRYPTED_DOH = "extra_encrypted_doh"
         const val EXTRA_SOCKS5_BRIDGE = "extra_socks5_bridge"
         const val EXTRA_OPTIMIZATION_MODE = "extra_optimization_mode"
 
@@ -72,10 +74,12 @@ class PulseVpnService : VpnService() {
     private var packetLoopJob: Job? = null
     private var socks5Server: HotspotSocks5Server? = null
     private var socks5StatsJob: Job? = null
+    private val dohClient = DohDnsClient()
 
     private var primaryDns: String = "1.1.1.1"
     private var secondaryDns: String = "8.8.8.8"
     private var dnsRacingEnabled: Boolean = true
+    private var encryptedDohEnabled: Boolean = true
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -90,6 +94,7 @@ class PulseVpnService : VpnService() {
                 val nodeLabel = intent?.getStringExtra(EXTRA_NODE_LABEL) ?: "Mumbai IX"
                 val gamePackages = intent?.getStringArrayListExtra(EXTRA_GAME_PACKAGES) ?: arrayListOf()
                 dnsRacingEnabled = intent?.getBooleanExtra(EXTRA_DNS_RACING, true) ?: true
+                encryptedDohEnabled = intent?.getBooleanExtra(EXTRA_ENCRYPTED_DOH, true) ?: true
                 val socks5BridgeEnabled = intent?.getBooleanExtra(EXTRA_SOCKS5_BRIDGE, false) ?: false
                 val modeName = intent?.getStringExtra(EXTRA_OPTIMIZATION_MODE)
                 val mode = OptimizationMode.entries.firstOrNull { it.name == modeName }
@@ -135,9 +140,10 @@ class PulseVpnService : VpnService() {
         )
 
         val bridgeSuffix = if (socks5BridgeEnabled) " · SOCKS5 :10808" else ""
+        val dnsModeLabel = if (encryptedDohEnabled) "DoH + DNS Cache" else "DNS Racing"
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("${mode.title} · $nodeLabel")
-            .setContentText("MTU ${mtu}B · DNS Racing$bridgeSuffix")
+            .setContentText("MTU ${mtu}B · $dnsModeLabel$bridgeSuffix")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .setContentIntent(openAppIntent)
@@ -274,18 +280,63 @@ class PulseVpnService : VpnService() {
         if (dnsPayload.isEmpty()) return
 
         val startNs = System.nanoTime()
-        val (dnsResponse, winnerIp) = if (dnsRacingEnabled && secondaryDns != primaryDns) {
-            raceDnsServers(dnsPayload, primaryDns, secondaryDns)
-        } else {
-            querySingleDns(dnsPayload, primaryDns)?.let { it to primaryDns } ?: (null to primaryDns)
+
+        // 1. Sub-millisecond local TTL cache hit
+        val cached = dohClient.getCached(dnsPayload)
+        if (cached != null) {
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+            _counters.value = _counters.value.copy(
+                dnsQueriesRaced = _counters.value.dnsQueriesRaced + 1,
+                dnsCacheHits = _counters.value.dnsCacheHits + 1,
+                lastDnsRaceWinner = "Cache",
+                lastDnsRaceMs = elapsedMs
+            )
+            val responsePacket = buildIpv4UdpResponse(requestPacket, ipHeaderLen, cached)
+            synchronized(output) {
+                runCatching { output.write(responsePacket) }
+            }
+            return
+        }
+
+        // 2. Try encrypted RFC 8484 DoH first if enabled (never touches game UDP/TCP packets)
+        var usedDoh = false
+        var dnsResponse: ByteArray? = null
+        var winnerLabel = primaryDns
+
+        if (encryptedDohEnabled) {
+            val endpoints = if (dnsRacingEnabled) {
+                DohDnsClient.DEFAULT_ENDPOINTS.take(2)
+            } else {
+                listOf(DohDnsClient.DEFAULT_ENDPOINTS.first())
+            }
+            val (dohResp, dohWinner) = dohClient.raceEndpoints(dnsPayload, endpoints, timeoutMs = 1500)
+            if (dohResp != null) {
+                dnsResponse = dohResp
+                winnerLabel = dohWinner
+                usedDoh = true
+            }
+        }
+
+        // 3. Fallback to ultra-fast plain UDP DNS racing if DoH is disabled or timed out
+        if (dnsResponse == null) {
+            val (udpResp, udpWinner) = if (dnsRacingEnabled && secondaryDns != primaryDns) {
+                raceDnsServers(dnsPayload, primaryDns, secondaryDns)
+            } else {
+                querySingleDns(dnsPayload, primaryDns)?.let { it to primaryDns } ?: (null to primaryDns)
+            }
+            dnsResponse = udpResp
+            winnerLabel = udpWinner
         }
 
         if (dnsResponse == null) return
 
+        dohClient.putCache(dnsPayload, dnsResponse)
+
         val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
         _counters.value = _counters.value.copy(
             dnsQueriesRaced = _counters.value.dnsQueriesRaced + 1,
-            lastDnsRaceWinner = winnerIp,
+            dohQueriesEncrypted = _counters.value.dohQueriesEncrypted + (if (usedDoh) 1 else 0),
+            lastDnsRaceWinner = winnerLabel,
             lastDnsRaceMs = elapsedMs
         )
 
@@ -446,6 +497,7 @@ class PulseVpnService : VpnService() {
         packetLoopJob?.cancel()
         packetLoopJob = null
         stopSocks5Bridge()
+        dohClient.clearCache()
         runCatching { tunInterface?.close() }
         tunInterface = null
         _status.value = VpnTunnelStatus.DISCONNECTED

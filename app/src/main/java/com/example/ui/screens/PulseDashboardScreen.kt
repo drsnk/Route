@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Shield
@@ -239,8 +240,13 @@ fun PulseDashboardScreen(
                                 color = colorScheme.primary
                             )
                             Text(
-                                text = if (isConnected) "${counters.dnsQueriesRaced} DNS raced"
-                                else if (config.ecoPowerMode) "Eco Polling" else "Live Polling",
+                                text = when {
+                                    isConnected && config.encryptedDohEnabled ->
+                                        "${counters.dohQueriesEncrypted} DoH · ${counters.dnsCacheHits} cache"
+                                    isConnected -> "${counters.dnsQueriesRaced} DNS raced"
+                                    config.ecoPowerMode -> "Eco Polling"
+                                    else -> "Live Polling"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isConnected) SignalEmerald else colorScheme.onSurfaceVariant
                             )
@@ -347,6 +353,16 @@ fun PulseDashboardScreen(
                                     testTag = "toggle_multipath",
                                     onCheckedChange = { enabled ->
                                         onUpdateConfig { it.copy(multiPathRedundancy = enabled) }
+                                    }
+                                )
+                                QuickToggleRow(
+                                    icon = Icons.Rounded.Lock,
+                                    title = "Encrypted DNS (DoH)",
+                                    subtitle = "Stops DNS tampering · Game packets stay direct",
+                                    checked = config.encryptedDohEnabled,
+                                    testTag = "toggle_doh_dash",
+                                    onCheckedChange = { enabled ->
+                                        onUpdateConfig { it.copy(encryptedDohEnabled = enabled) }
                                     }
                                 )
                             }
